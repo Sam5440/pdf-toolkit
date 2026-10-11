@@ -158,25 +158,32 @@ function printDocCss(paper, fontSizePt) {
 html, body { margin: 0; padding: 0; }
 body { font-family: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
   font-size: ${fontSizePt * 1.3333}px; line-height: 1.72; color: #111; }
+p { margin: 0.55em 0; text-align: justify; orphans: 3; widows: 3; }
 h1, h2, h3 { font-weight: 700; line-height: 1.35; color: #111; margin: 1.2em 0 0.5em; break-after: avoid; }
 h1 { font-size: 2em; border-bottom: 1px solid #e5e7eb; padding-bottom: 0.3em; }
 h2 { font-size: 1.55em; } h3 { font-size: 1.25em; }
-p { margin: 0.55em 0; }
 a { color: #2563eb; text-decoration: underline; }
 ul, ol { margin: 0.5em 0; padding-left: 1.7em; }
-li { margin: 0.22em 0; }
+li { margin: 0.22em 0; text-align: justify; }
 li:has(> input[type="checkbox"]) { list-style: none; margin-left: -1.25em; }
 blockquote { margin: 0.7em 0; padding: 0.15em 0.9em; color: #545b66;
   border-left: 3px solid #cbd5e1; background: #f8fafc; }
+blockquote p { text-align: left; }
 hr { border: none; border-top: 1px solid #9ca3af; margin: 1.3em 0; }
-table { border-collapse: collapse; margin: 0.8em 0; width: 100%; }
-th, td { border: 1px solid #aaa; padding: 5px 10px; }
-th { background: #f0f0f0; }
+table { border-collapse: collapse; margin: 0.8em 0; width: 100%;
+  font-size: 0.92em; line-height: 1.55; }
+th, td { border: 1px solid #aaa; padding: 5px 9px; text-align: left;
+  vertical-align: top; overflow-wrap: anywhere; }
+/* 首列保底宽度：序号列（#）两位数不被折成竖排（窄列 auto 布局会压到 1 字宽） */
+th:first-child, td:first-child { min-width: 2.6em; }
+th { background: #f0f0f0; font-weight: 700; }
 tr { break-inside: avoid; }
+tbody tr:nth-child(even) { background: #f8fafc; }
 thead { display: table-header-group; }
 pre { background: #f3f4f6; border: 1px solid #e5e7eb; border-radius: 6px; padding: 11px 13px;
-  white-space: pre-wrap; word-break: break-all; }
-code { font-family: Menlo, Consolas, 'Courier New', monospace; font-size: 0.92em; }
+  white-space: pre-wrap; word-break: break-all; break-inside: avoid; }
+code { font-family: Menlo, Consolas, 'Courier New', monospace; font-size: 0.92em;
+  overflow-wrap: anywhere; }
 code { background: #f3f4f6; border-radius: 3px; padding: 0.12em 0.35em; }
 pre code { background: none; padding: 0; }
 img { max-width: 100%; }

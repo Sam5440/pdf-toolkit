@@ -244,11 +244,11 @@ bash scripts/run_tests.sh
 
 三层架构（详见 [tests/README.md](tests/README.md)）：
 
-1. **vitest 单元测试（168 条）**：页范围/几何/平铺与全屏布局/模板变量/SSIM/文本 diff/
+1. **vitest 单元测试（325 条）**：页范围/几何/平铺与全屏布局/模板变量/SSIM/文本 diff/
    收藏/搜索数据/引擎状态注册表等；
-2. **Playwright 真实浏览器 e2e（151 条）**：全部工具的成功与关键失败链路 + 严格断网套件
+2. **Playwright 真实浏览器 e2e（226 条）**：全部工具的成功与关键失败链路 + 严格断网套件
    （真实 filechooser 上传、真实下载捕获，禁止 DOM 注入伪造）；
-3. **pytest 独立校验（112 条）**：pypdf / PyMuPDF / Pillow 用不同引擎交叉验证浏览器产物
+3. **pytest 独立校验（120 条）**：pypdf / PyMuPDF / Pillow 用不同引擎交叉验证浏览器产物
    （页数/顺序/加密/文字层/图像像素），「浏览器生产、Python 独立验证」。
 
 另保留旧版压缩工具 `pdf_optimizer.py` 及其回归测试。

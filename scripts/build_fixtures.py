@@ -805,8 +805,53 @@ console.log("富渲染 fixture");
     return text.encode("utf-8")
 
 
+def wide_table_md_bytes():
+    """Markdown 宽表格：6 列长 CJK/ASCII 单元格 + 超长单元格行 + 长中西混排段落。
+
+    回归背景：内置引擎 wrapRows 的 spaceAt 回退曾在折行时成段丢字；Typst 引擎的
+    pandoc #figure 包装曾让跨页表格丢行/叠印。本夹具供 e2e 下载 + pytest verify
+    做文本完整性断言（`FID` 标记串可全文检索）。
+    """
+    lines = ["# 宽表格排版回归夹具", ""]
+    lines.append(
+        "这是一段用于折行丢字回归的中文长句，混合 English words 与 inline 标记 "
+        "`server/src/actions.ts:549/796/717/1359/579`，以及连长的无空格标识符 "
+        "invoiceReviewReturnableCandidateFields，句子必须完整保留在 PDF 文本层中，"
+        "FID-PARA-OK 结尾。"
+    )
+    lines += [
+        "",
+        "## 六列全景表",
+        "",
+        "| # | 簇 | 位置（代表） | 性质 | 状态 | 严重度 |",
+        "|---|---|---|---|---|---|",
+    ]
+    for i in range(1, 46):
+        lines.append(
+            f"| {i} | FID-ROW-{i:02d} 发票查重校验簇第 {i} 号：多处实现判定口径漂移"
+            f" | actions.ts:549/796/717/1359/579；review.tsx:176；inbox.tsx:59"
+            f" | 同功能多套 | ⚠️ 已漂移 | **P0** |"
+        )
+    lines += [
+        "",
+        "## 超长单元格表",
+        "",
+        "| 动作 | 口径说明 |",
+        "|---|---|",
+        "| `upsertBudget` actions.ts:1802-1813 | FID-LONG "
+        + "整体覆盖不滤 undefined、无校验、无存在性检查、无审计，预算与场景规则可被显式清空字段且不留痕，" * 6
+        + "FID-LONG-END |",
+        "| `upsertMatchSettings` :1303-1324 | 手工逐字段 ?? 短路（口径 D） |",
+        "",
+    ]
+    return "\n".join(lines).encode("utf-8")
+
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     rich_data = rich_md_bytes()
     (OUT / "rich.md").write_bytes(rich_data)
     print(f"rich.md: {len(rich_data)} bytes")
+    wide_data = wide_table_md_bytes()
+    (OUT / "wide-table.md").write_bytes(wide_data)
+    print(f"wide-table.md: {len(wide_data)} bytes")

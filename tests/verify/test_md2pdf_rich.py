@@ -176,38 +176,44 @@ def test_md2pdf_rich_table_gap():
 
     定位：表头「指标」所在单元格矩形出发，沿上下贴合（±2.5pt）的行矩形链走到表格底边，
     再取其下方最近文字块顶——链会在 ~20pt 间隙处断开，不会误吞下方代码块背景条。
+    全文档可能有多个「指标」锚点（跨页断页表会把表头留在页底，该页下方无可测文字），
+    取第一个可测量的实例判定；逐字丢字修复后分页点会漂移，不能钉死某一页。
     """
     import fitz
 
     p = find_artifact("md2pdf-rich-out.pdf")
     doc = fitz.open(str(p))
     try:
-        page = None
-        anchor = None
-        for cand in doc:
-            hit = next((w for w in cand.get_text("words") if w[4] == "指标"), None)
-            if hit:
-                page, anchor = cand, hit
+        gap = None
+        tried = 0
+        for page in doc:
+            for anchor in (w for w in page.get_text("words") if w[4] == "指标"):
+                rects = [d["rect"] for d in page.get_drawings()]
+                cur = next(
+                    (r for r in rects
+                     if r.x0 <= anchor[0] + 1 and r.x1 >= anchor[2] - 1
+                     and r.y0 - 2 <= anchor[1] and r.y1 + 2 >= anchor[3]),
+                    None,
+                )
+                if not cur:
+                    continue
+                tried += 1
+                bottom = cur.y1
+                while True:
+                    nxt = [r for r in rects
+                           if abs(r.y0 - bottom) <= 2.5 and r.x0 <= anchor[0] + 1 and r.x1 >= anchor[0] + 2]
+                    if not nxt:
+                        break
+                    bottom = max(r.y1 for r in nxt)
+                below = [w for w in page.get_text("words") if w[1] >= bottom - 0.5]
+                if not below:
+                    continue  # 表格贴页底（跨页断点处），本页无可测文字
+                gap = min(w[1] for w in below) - bottom
                 break
-        assert anchor, "全文档找不到表头「指标」"
-        rects = [d["rect"] for d in page.get_drawings()]
-        cur = next(
-            (r for r in rects
-             if r.x0 <= anchor[0] + 1 and r.x1 >= anchor[2] - 1
-             and r.y0 - 2 <= anchor[1] and r.y1 + 2 >= anchor[3]),
-            None,
-        )
-        assert cur, "未找到表头单元格矩形"
-        bottom = cur.y1
-        while True:
-            nxt = [r for r in rects
-                   if abs(r.y0 - bottom) <= 2.5 and r.x0 <= anchor[0] + 1 and r.x1 >= anchor[0] + 2]
-            if not nxt:
+            if gap is not None:
                 break
-            bottom = max(r.y1 for r in nxt)
-        below = [w for w in page.get_text("words") if w[1] >= bottom - 0.5]
-        assert below, "表格下方无文字"
-        gap = min(w[1] for w in below) - bottom
+        assert tried, "全文档找不到表头「指标」的单元格矩形"
+        assert gap is not None, "所有表格锚点下方都无可测文字"
         assert 11 <= gap <= 45, (
             f"表格底边与下一文字块间距 {gap:.1f}pt（期望 11–45pt；旧实现约 2-6pt）"
         )

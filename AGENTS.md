@@ -162,6 +162,6 @@ src/tools/          15 核心工具 + registry.js；tools/more/ 57 扩展工具 
 
 ## 测试要求（完成的定义）
 
-改动合并前三套件全绿：`npx vitest run`（250）+ `npx playwright test`（195）+
-`python3 -m pytest tests/verify tests/legacy -q`（118）。新功能随代码补测试：
+改动合并前三套件全绿：`npx vitest run`（325）+ `npx playwright test`（226）+
+`python3 -m pytest tests/verify tests/legacy -q`（120）。新功能随代码补测试：
 纯逻辑 → vitest；用户链路 → e2e；产物正确性 → pytest verify。修 bug 先写红测试再修。

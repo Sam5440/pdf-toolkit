@@ -10,6 +10,7 @@ import { pandocToTypst, getPandoc } from './mdpandoc.js';
 import { setEngineStatus } from './wasm-registry.js';
 import { fetchEngineAsset } from './asset-cache.js';
 import { listUserFonts, getUserFontBytes } from './userfonts.js';
+import { normalizeEmojiForTypst, collectPipeTables, postProcessTypstSource } from './mdtypst-post.js';
 
 // 资产基址惰性求值（模块可能被 node 环境测试链路引入，不能在顶层触碰 document）
 const fontUrl = (name) => new URL(`fonts/${name}`, document.baseURI).href;
@@ -113,6 +114,11 @@ function preamble({ paper = 'a4', fontSize = 11, fontFamily = 'Noto Sans SC' }) 
     '#show raw.where(block: true): block.with(fill: rgb("#f3f4f6"), inset: 8pt, radius: 4pt, width: 100%, breakable: true)',
     '#show quote: set block(fill: rgb("#f8fafc"), inset: (x: 8pt, y: 5pt))',
     '#show link: set text(fill: rgb(37, 99, 235))',
+    // 表格样式（对齐内置引擎观感）：细灰网格 + 表头灰底加粗 + 斑马纹 + 可跨页
+    '#set table(stroke: 0.5pt + rgb("#aaaaaa"), inset: (x: 5pt, y: 4pt))',
+    '#set table(fill: (x, y) => if y == 0 { rgb("#f0f0f0") } else if calc.rem(y, 2) == 0 { rgb("#f8fafc") })',
+    '#show table.header: set text(weight: "bold")',
+    '#show table: set block(breakable: true)',
     // 标题层级视觉（对齐内置引擎 2.0/1.55/1.25×）
     '#show heading.where(level: 1): set text(size: ' + (pt * 2.0).toFixed(1) + 'pt)',
     '#show heading.where(level: 2): set text(size: ' + (pt * 1.55).toFixed(1) + 'pt)',
@@ -132,12 +138,18 @@ export async function markdownToPdfTypst(markdown, { paper, fontSize, title, fon
   onStage?.('准备 pandoc 引擎…');
   // 提前确保 pandoc 已就绪（复用同一实例）
   await getPandoc({ onStage });
-  const { source } = await pandocToTypst(markdown, { onStage });
+  // emoji 归一（🚫→×，其余增补平面 emoji 内嵌字体必缺）+ 预解析表格列宽（按内容比例）
+  const { text: mdSafe } = normalizeEmojiForTypst(markdown);
+  const tables = collectPipeTables(mdSafe);
+  const { source } = await pandocToTypst(mdSafe, { onStage });
+  // 后处理三连（解包 #figure → 列宽 → 零宽断点）单入口：编译必须用它的返回值——
+  // pandoc 把表包进不可跨页的 #figure，不解包超页表格会撑坏布局（空白页/行叠印/丢行）
+  const src = postProcessTypstSource(source, tables);
   onStage?.('准备 Typst 引擎（首次约 28MB）…');
   await ensureTypstFresh(onStage);
   onStage?.('Typst 编译 PDF…');
   const head = preamble({ paper, fontSize, fontFamily });
-  const doc = title ? `#set document(title: ${JSON.stringify(title)})\n${head}\n${source}` : `${head}\n${source}`;
+  const doc = title ? `#set document(title: ${JSON.stringify(title)})\n${head}\n${src}` : `${head}\n${src}`;
   let bytes;
   try {
     bytes = await $typst.pdf({ mainContent: doc });

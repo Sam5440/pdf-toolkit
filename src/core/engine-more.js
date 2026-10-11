@@ -983,14 +983,17 @@ function paginateBlocks(blocks, ctx) {
     return out;
   };
   /**
-   * 词感知折行：行尾空格为回退断点；整词放不下断行；单原子超行宽按字符硬切；
-   * 行首空格丢弃；图片原子超宽独占一行。availOf(rowIdx) 支持悬挂缩进。
+   * 词感知折行：整词放不下断行；单原子超行宽按字符硬切；行首空格丢弃；图片原子超宽独占一行。
+   * availOf(rowIdx) 支持悬挂缩进。
+   * 原子边界都是合法断点（西文整词是单原子、CJK 逐字可断），溢出时直接断行即可——
+   * 旧实现的 spaceAt 回退（row.slice(0, spaceAt)）会把本行「最后一个空格之后已放下的原子」
+   * 整体丢弃，CJK 长句逢折行必吞字（曾经整份转换产物成段缺文，e2e 短行夹具测不出来）。
    */
   const wrapRows = (atoms, availOf) => {
     const rows = [];
-    let row = [], rowW = 0, spaceAt = -1;
+    let row = [], rowW = 0;
     const avail = () => availOf(rows.length);
-    const breakLine = () => { rows.push(row); row = []; rowW = 0; spaceAt = -1; };
+    const breakLine = () => { rows.push(row); row = []; rowW = 0; };
     const hardSplit = (a) => { // 单原子超行宽：按字符切（保留原子字体/底色属性）
       let buf = '', bufW = 0;
       for (const ch of a.v) {
@@ -1013,18 +1016,15 @@ function paginateBlocks(blocks, ctx) {
         if (a.w > avail()) { row.push(a); rowW += a.w; breakLine(); continue; } // 超宽图独立成行
         row.push(a);
         rowW += a.w;
-        spaceAt = -1;
         continue;
       }
       if (a.space) {
         if (!row.length) continue; // 行首空格丢弃
         row.push(a);
         rowW += a.w;
-        spaceAt = row.length;
         continue;
       }
       if (row.length && rowW + a.w > avail()) {
-        if (spaceAt >= 0 && spaceAt < row.length) { row = row.slice(0, spaceAt); } // 回退空格断点（丢行尾空格）
         breakLine();
         if (a.w > avail() && String(a.v ?? '').length > 1) { hardSplit(a); continue; }
         row.push(a);
@@ -1082,17 +1082,19 @@ function paginateBlocks(blocks, ctx) {
       const widths = fitColumns(natW, minW, maxW);
       const cellLines = cellAtoms.map((r) => r.map((atoms, ci) => wrapRows(atoms, () => widths[ci] - hPad * 2)));
       const rowH = cellLines.map((r) => Math.max(1, ...r.map((lines) => Math.max(1, lines.length))) * cellLh + vPad * 2);
-      const emitRow = (ri, top) => {
+      const emitRow = (ri, top, from = 0, to = Infinity) => {
         let x = margin;
+        const hi = Math.min(to, Math.max(1, ...cellLines[ri].map((ls) => ls.length)));
+        const h = (hi - from) * cellLh + vPad * 2;
         for (let ci = 0; ci < nCols; ci++) {
           cur.push({
-            kind: 'rect', x, yTop: top, w: widths[ci], h: rowH[ri],
+            kind: 'rect', x, yTop: top, w: widths[ci], h,
             color: ri === 0 ? C_TH_BG : undefined,
             border: { color: C_GRID, width: 0.6 },
           });
           const lines = cellLines[ri][ci];
-          for (let li = 0; li < lines.length; li++) {
-            const baseline = top + vPad + li * cellLh + cellSize * 1.1;
+          for (let li = from; li < Math.min(hi, lines.length); li++) {
+            const baseline = top + vPad + (li - from) * cellLh + cellSize * 1.1;
             let cx = x + hPad;
             for (const r of toRuns(lines[li])) {
               if (r.t === 's') {
@@ -1114,6 +1116,35 @@ function paginateBlocks(blocks, ctx) {
       // 会吃掉 ~9pt（实测 border→墨迹 12pt+），原 6pt 时灰底几乎贴死表格——用户反馈过挤
       y += 8;
       for (let ri = 0; ri < grid.length; ri++) {
+        if (rowH[ri] > limitY) {
+          // 单行内容超过整页高：按行切片，先填当前页剩余空间再整页续切
+          // （整行硬画会溢出页底被裁掉）
+          const total = Math.max(1, ...cellLines[ri].map((ls) => ls.length));
+          let from = 0;
+          if (y + vPad * 2 + cellLh <= limitY) {
+            const fitHere = Math.max(1, Math.floor((limitY - y - vPad * 2) / cellLh));
+            const to = Math.min(total, from + fitHere);
+            emitRow(ri, y, from, to);
+            y += (to - from) * cellLh + vPad * 2;
+            from = to;
+            if (from < total) {
+              newPage();
+              if (ri > 0) { emitRow(0, y); y += rowH[0]; }
+            }
+          }
+          const fit = Math.max(1, Math.floor((limitY - vPad * 2) / cellLh));
+          while (from < total) {
+            const to = Math.min(total, from + fit);
+            emitRow(ri, y, from, to);
+            y += (to - from) * cellLh + vPad * 2;
+            from = to;
+            if (from < total) {
+              newPage();
+              if (ri > 0) { emitRow(0, y); y += rowH[0]; }
+            }
+          }
+          continue;
+        }
         if (y + rowH[ri] > limitY) {
           newPage();
           if (ri > 0) { emitRow(0, y); y += rowH[0]; } // 跨页重复表头
