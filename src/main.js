@@ -28,6 +28,7 @@ import { renderUploadsPage } from './components/uploads-page.js';
 import { restoreFromRecord } from './core/restore.js';
 import { stepFromRecord, saveWorkflow } from './core/workflows.js';
 import { isAutoRecordEnabled } from './core/tasklog.js';
+import { trackPageview } from './core/analytics.js';
 import {
   addUserFont, listUserFonts, removeUserFont,
   getRemoteUrls, setRemoteUrls, syncRemoteFonts, FONT_ACCEPT,
@@ -176,6 +177,7 @@ function navigate() {
   const hash = location.hash || '#/';
   const m = /^#\/tool\/([\w-]+)$/.exec(hash);
   renderApp(m ? m[1] : null);
+  trackPageview(hash); // 百度统计虚拟 PV（仅线上注入 hm.js；入队失败静默）
 }
 
 /** 侧边栏：首页入口 + 核心分组逐组列出；hiddenOnHome 分组统一收进「更多」区（专项页链接 + 全部工具） */

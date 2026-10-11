@@ -54,6 +54,8 @@ index.html          内联开场动画（boot-splash，bundle 加载前即播；
 src/main.js         应用壳：hash 路由(#/tool/<id>、#/more、#/history)、侧边栏/顶栏、
                     首页(收藏制)、设置弹窗(含引擎状态面板)、splash 退场
 src/core/
+  analytics.js      百度统计路由上报（_hmt 队列；hm.js 注入在 index.html 内联、仅线上
+                    域名 pdftools.isam.top，本地/e2e 零外发；navigate() 末尾 trackPageview）
   engine.js         引擎池（Worker 池、op 调度、ensureDoc 记忆化、驱逐重试、
                     转发 worker 引擎状态上报）
   engine-worker.js  全部 PDF op 实现；懒加载 pdfjs/mupdf/tesseract（notifyEngine 上报状态）

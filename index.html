@@ -109,6 +109,21 @@
       }
     }
   </style>
+  <!-- 百度统计（异步，不阻塞渲染）：仅线上域名注入，本地 dev / e2e 不加载、零外发请求。
+       本站为 hash 路由 SPA（真实 URL 恒为 /），关自动 PV，路由浏览量由 main.js navigate()
+       经 core/analytics.js 手动上报虚拟路径。仅收集页面路径等匿名访问数据，无任何文件内容。 -->
+  <script>
+    window._hmt = window._hmt || [];
+    _hmt.push(['_setAutoPageview', false]);
+    if (location.hostname === 'pdftools.isam.top') {
+      (function () {
+        var hm = document.createElement('script');
+        hm.src = 'https://hm.baidu.com/hm.js?eedf33b04bb798d84bec28387561aabe';
+        var s = document.getElementsByTagName('script')[0];
+        s.parentNode.insertBefore(hm, s);
+      })();
+    }
+  </script>
 </head>
 <body>
   <div class="boot-splash" aria-hidden="true">
