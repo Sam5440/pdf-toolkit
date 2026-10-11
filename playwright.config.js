@@ -16,6 +16,8 @@ export default defineConfig({
     baseURL: BASE,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
+    // 默认屏蔽 SW：存量 e2e 零干扰；PWA 专属 spec 用 test.use({ serviceWorkers: 'allow' }) 放行
+    serviceWorkers: 'block',
   },
   projects: [
     {

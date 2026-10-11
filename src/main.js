@@ -37,6 +37,11 @@ import { assetCacheEntries, clearAssetCache, storageEstimate } from './core/asse
 import { engineList, onEngines, probeEngine, setEngineStatus } from './core/wasm-registry.js';
 import { setupEngineRegistry } from './core/wasm-probes.js';
 
+// PWA：生产构建注册 Service Worker（离线可用；dev 服务器不注册，避免热更新混乱）
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(() => { /* 首访离线/不支持时静默降级 */ });
+}
+
 const app = document.getElementById('app');
 
 let fontAvailability = {};
@@ -48,6 +53,9 @@ function applyTheme() {
   const dark = s.theme === 'dark' || (s.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   const root = document.documentElement;
   root.classList.toggle('dark', dark);
+  // 安装为 PWA 后系统标题栏/状态栏颜色跟随主题
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) themeMeta.setAttribute('content', dark ? '#09090b' : '#ffffff');
   root.dataset.accent = s.accent || 'neutral';
   if (s.dopamine) root.dataset.dopamine = s.dopamine;
   else delete root.dataset.dopamine;

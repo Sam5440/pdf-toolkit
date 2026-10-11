@@ -5,6 +5,6 @@ export default {
   outputDir: 'test-results-e',
   workers: 1,
   timeout: 300_000,
-  use: { baseURL: 'http://localhost:8089', trace: 'off' },
+  use: { baseURL: 'http://localhost:8089', trace: 'off', serviceWorkers: 'block' },
   reporter: [['list']],
 };

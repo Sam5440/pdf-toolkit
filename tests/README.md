@@ -4,7 +4,7 @@
 
 | 层 | 位置 | 运行器 | 职责 |
 |---|---|---|---|
-| 单元测试 | `tests/unit/` | vitest | 纯逻辑模块：页范围解析、几何坐标、水印规格、SSIM、diff、压缩规划器、历史配额 |
+| 单元测试 | `tests/unit/` | vitest | 纯逻辑模块：页范围解析、几何坐标、水印规格、SSIM、diff、压缩规划器、历史配额、PWA 资产结构锁 |
 | e2e 测试 | `tests/e2e/` | Playwright（真实 Chromium） | 真实上传文件 → 浏览器 WASM 处理 → 捕获真实下载产物到 `tests/e2e/.artifacts/` |
 | 独立校验 | `tests/verify/` | pytest（python） | 用 pypdf / PyMuPDF / Pillow **独立交叉验证** e2e 产物的结构、内容、像素、加密属性 |
 | 旧版回归 | `tests/legacy/` | pytest | 旧版 `pdf_optimizer.py` 三处修复的回归（历史 ID 校验、路径穿越拒绝、RGB+SMask 压缩） |
@@ -28,6 +28,19 @@ npx playwright test                              # e2e（自动 build + 起静�
 python3 -m pytest tests/verify -v                # 独立校验
 python3 -m pytest                                # 校验 + 旧版回归（pytest.ini testpaths）
 ```
+
+## PWA / 离线专项
+
+Service Worker 与存量 e2e 隔离：三个 playwright 配置 `use.serviceWorkers: 'block'`，
+PWA 专属 spec 用 `test.use({ serviceWorkers: 'allow' })` 放行。两条专项：
+
+- `tests/e2e/pwa.spec.js`——SW 安装接管、全量预缓存落盘、断网（网络仿真）整页重载可启动。
+- `tests/e2e/pwa-offline.spec.js`——**进程级断网**：自起 8097 静态服务 → 在线预热 SW 与
+  预缓存 → 杀掉服务进程 → 整页重载 → 应用从缓存完整启动并离线完成真实合并 + 下载
+  （前提：dist 已构建；单跑先 `npx vite build`）。
+
+另有 `tests/e2e/offline.spec.js`（更早的严格断网验证：页面保持打开、纯 SPA 内导航、
+零网络请求，走 offline.playwright.config.js 可独立连 8088 复跑）。
 
 ## 夹具
 

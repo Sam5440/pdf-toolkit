@@ -37,6 +37,7 @@ python3 -m pytest tests/verify tests/legacy -q   # Python 独立校验（112 条
 python3 scripts/build_fixtures.py   # 生成 e2e 夹具（tests/fixtures/out/）
 node scripts/fetch-engines.mjs      # 重建 public/engines/（pandoc 58MB + typst 28MB，不进 git）
 node scripts/app-screenshots.mjs    # 重拍 README 截图（docs/screenshots/）
+node scripts/gen-pwa-icons.mjs      # 重生成 PWA 图标（public/icons/*.png，改版式后才需）
 bash scripts/check-icons.sh [--color] <id>   # 图标合规检查
 ```
 
@@ -51,8 +52,13 @@ bash scripts/check-icons.sh [--color] <id>   # 图标合规检查
 
 ```
 index.html          内联开场动画（boot-splash，bundle 加载前即播；motion=false → boot-static）
+                    + PWA 挂载点（manifest/theme-color/apple-touch-icon/favicon）
 src/main.js         应用壳：hash 路由(#/tool/<id>、#/more、#/history)、侧边栏/顶栏、
-                    首页(收藏制)、设置弹窗(含引擎状态面板)、splash 退场
+                    首页(收藏制)、设置弹窗(含引擎状态面板)、splash 退场；PROD 下注册 SW
+src/sw.js           Service Worker 模板（PWA 离线）：BUILD_ID 占位符由构建注入，
+                    策略=导航 network-first 兜底 / assets 预缓存+cache-first /
+                    fonts+tessdata+pdfjs 运行时 cache-first / engines 直通（asset-cache.js 负责）；
+                    预缓存清单 dist/sw-precache.json 由 vite.config.js pwaPlugin 生成
 src/core/
   analytics.js      百度统计路由上报（_hmt 队列；hm.js 注入在 index.html 内联、仅线上
                     域名 pdftools.isam.top，本地/e2e 零外发；navigate() 末尾 trackPageview）
@@ -128,6 +134,14 @@ src/tools/          15 核心工具 + registry.js；tools/more/ 57 扩展工具 
   mdtypst 已实现 404 重试，勿删）。
 - `public/` 里 fonts/tessdata/pdfjs（约 40MB）**在 git**；`public/engines/` **不在**，
   新克隆必须 `fetch-engines.mjs`，否则仅 md2pdf 的 Typst/Pandoc 404。
+- **`public/` 目录拷贝发生在插件 closeBundle 之后**——任何「构建收尾改写 dist 内
+  public 同名文件」的做法都会被拷贝覆盖（SW 注入 BUILD_ID 曾因此打回模板）。
+  SW 模板因此放 `src/sw.js`（不进 public），由 pwaPlugin 独家写入 `dist/sw.js`。
+- **SW 与 e2e 隔离**：三个 playwright 配置 `use.serviceWorkers: 'block'`，PWA 专属
+  spec 用 `test.use({ serviceWorkers: 'allow' })` 放行——存量 e2e 零干扰。
+- **SW 策略分工**：`/engines/*` 直通勿缓存（asset-cache.js 已持久化，双份占存储）；
+  大资产（fonts/tessdata/pdfjs）运行时缓存不进预缓存（体积）；changelog.json 安装时
+  跳过旧缓存迁移强制下载（每次构建都变，迁移会永久 stale）。
 
 **引擎/pdf.js**
 - pdf-lib `embedFont(subset:true)` 对 CJK 产损坏字形（干净 fontTools 子集也坏）——
@@ -162,6 +176,6 @@ src/tools/          15 核心工具 + registry.js；tools/more/ 57 扩展工具 
 
 ## 测试要求（完成的定义）
 
-改动合并前三套件全绿：`npx vitest run`（325）+ `npx playwright test`（226）+
+改动合并前三套件全绿：`npx vitest run`（337）+ `npx playwright test`（228）+
 `python3 -m pytest tests/verify tests/legacy -q`（120）。新功能随代码补测试：
 纯逻辑 → vitest；用户链路 → e2e；产物正确性 → pytest verify。修 bug 先写红测试再修。

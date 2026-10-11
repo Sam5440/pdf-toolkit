@@ -10,6 +10,7 @@ export default {
   use: {
     baseURL: 'http://localhost:8088',
     trace: 'off',
+    serviceWorkers: 'block', // 与主配置同口径；PWA 离线由 pwa-offline.spec.js 专项覆盖
   },
   reporter: [['list']],
 };

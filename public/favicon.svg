@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- 品牌图标：与开场动画 boot-logo / 侧边栏 .logo 同款（深色圆角方块 + PDF 字标） -->
+  <rect width="64" height="64" rx="15" fill="#18181b"/>
+  <text x="32" y="40" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif" font-size="19" font-weight="800" letter-spacing="0.5" fill="#ffffff">PDF</text>
+</svg>
