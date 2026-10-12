@@ -1,0 +1,12 @@
+<!-- 字体嵌入解锁：抽象字面方块（横竖笔画示意字形）+ 开启状态的挂锁，示意解除嵌入限制 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+  <!-- 字面方块 -->
+  <rect x="8" y="8" width="24" height="24" rx="3"/>
+  <!-- 抽象字形笔画：横 / 竖 / 短横 -->
+  <path d="M14 15h12"/>
+  <path d="M20 15v10"/>
+  <path d="M14 25h7"/>
+  <!-- 开启的挂锁：锁体 + 开口锁梁 -->
+  <rect x="29" y="30" width="12" height="10" rx="2"/>
+  <path d="M31.5 30v-3a4 4 0 0 1 7.6-1.6"/>
+</svg>

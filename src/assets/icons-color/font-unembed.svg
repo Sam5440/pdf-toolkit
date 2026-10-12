@@ -1,0 +1,14 @@
+<!-- 字体嵌入解锁（多彩）：主蓝字面方块 + 天蓝字形笔画 + 绿色开锁，微倾手绘 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <g transform="rotate(-2 24 24)" stroke-width="2.5">
+    <!-- 字面方块：文档主蓝 -->
+    <rect x="8" y="8" width="24" height="24" rx="3" stroke="#3B82F6"/>
+    <!-- 字形笔画：天蓝点亮 -->
+    <path d="M14 15h12" stroke="#0EA5E9"/>
+    <path d="M20 15v10" stroke="#0EA5E9"/>
+    <path d="M14 25h7" stroke="#0EA5E9"/>
+    <!-- 开启的挂锁：绿色解锁 -->
+    <rect x="29" y="30" width="12" height="10" rx="2" stroke="#22C55E"/>
+    <path d="M31.5 30v-3a4 4 0 0 1 7.6-1.6" stroke="#22C55E"/>
+  </g>
+</svg>

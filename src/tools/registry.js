@@ -49,6 +49,7 @@ import './more/image-bed.js';
 import './more/textbed.js';
 import './more/clipboard-files.js';
 import './more/passgen.js';
+import './more/font-unembed.js';
 import './more/invoice.js';
 import './more/webpconvert.js';
 import './more/heicconvert.js';

@@ -684,6 +684,78 @@ def fixture_font_bytes():
     return b""
 
 
+def unembed_font_bytes():
+    """移除字体嵌入限制夹具：fontTools 构造 fsType=2（受限嵌入）、中英双语 name 的迷你 TTF"""
+    from fontTools.fontBuilder import FontBuilder
+    from fontTools.pens.ttGlyphPen import TTGlyphPen
+
+    fb = FontBuilder(1000, isTTF=True)
+    fb.setupGlyphOrder([".notdef", "A"])
+    fb.setupCharacterMap({0x41: "A"})
+    pen = TTGlyphPen(None)
+    pen.moveTo((100, 0))
+    pen.lineTo((100, 700))
+    pen.lineTo((500, 700))
+    pen.lineTo((500, 0))
+    pen.closePath()
+    fb.setupGlyf({".notdef": TTGlyphPen(None).glyph(), "A": pen.glyph()})
+    fb.setupHorizontalMetrics({".notdef": (600, 0), "A": (600, 0)})
+    fb.setupHorizontalHeader(ascent=800, descent=-200)
+    fb.setupNameTable({"familyName": "DemoUnembedFont", "styleName": "Regular", "psName": "DemoUnembedFont-Regular"})
+    fb.setupOS2()
+    fb.setupPost()
+    fb.font["OS/2"].fsType = 2  # 受限嵌入 → 工具应解锁为 0
+    nt = fb.font["name"]
+    nt.setName("演示字体", 1, 3, 1, 0x804)  # 中文家族/完整名，改名版应加后缀
+    nt.setName("演示字体", 4, 3, 1, 0x804)
+    nt.setName("Demo:演示字体 Regular", 3, 3, 1, 0x804)
+    nt.setName("演示字体", 4, 3, 1, 0x409)  # 补齐英文唯一 ID 与完整名（真实字体形态）
+    nt.setName("Demo:DemoUnembedFont Regular", 3, 3, 1, 0x409)
+    nt.setName("DemoUnembedFont-Regular", 6, 3, 1, 0x804)  # 中文记录的 PS 名（ASCII 同名，仿方正字体）
+    buf = io.BytesIO()
+    fb.font.save(buf)
+    return buf.getvalue()
+
+
+def _store_zip_raw(entries):
+    """手工打包 stored zip（entries: [(名字节, 数据)]，不设 EFS 旗标）。
+
+    Python zipfile 对非 ASCII 名强制 UTF-8+EFS 写入，无法产出中文 Windows 那种
+    「GBK 字节 + 无旗标」的 zip；e2e 的 GBK 文件名修复链路必须用真 GBK 名夹具。
+    """
+    import struct
+    import zlib
+
+    out = bytearray()
+    central = bytearray()
+    for name, data in entries:
+        crc = zlib.crc32(data) & 0xFFFFFFFF
+        local_off = len(out)
+        out += struct.pack("<4s5H3I2H", b"PK\x03\x04", 20, 0, 0, 0, 0, crc, len(data), len(data), len(name), 0)
+        out += name + data
+        central += struct.pack(
+            "<4s6H3I5H2I",
+            b"PK\x01\x02", 20, 20, 0, 0, 0, 0, crc, len(data), len(data),
+            len(name), 0, 0, 0, 0, 0, local_off,
+        )
+        central += name
+    cd_off = len(out)
+    out += central
+    out += struct.pack("<4sHHHHIIH", b"PK\x05\x06", 0, 0, len(entries), len(entries), len(central), cd_off, 0)
+    return bytes(out)
+
+
+def unembed_zip_bytes():
+    """GBK 文件名 zip 夹具（模拟中文 Windows 压缩）：GBK 字节名 + 无 EFS 旗标"""
+    data = unembed_font_bytes()
+    return _store_zip_raw([("演示字体-Demo.ttf".encode("gbk"), data)])
+
+
+def unembed_empty_zip_bytes():
+    """无字体 zip 夹具（移除字体嵌入限制失败链路：包内没有 TTF/OTF/WOFF）"""
+    return _store_zip_raw([(b"readme.txt", "这里没有字体文件".encode("utf-8"))])
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     files = {
@@ -722,6 +794,10 @@ def main():
         "fake.heic": fake_heic_bytes(),
         # 设置 → 外挂字体：真实 TTF 上传链路
         "testfont.ttf": fixture_font_bytes(),
+        # 移除字体嵌入限制：fsType=2 迷你字体 + GBK 名 zip
+        "unembed-font.ttf": unembed_font_bytes(),
+        "unembed-font.zip": unembed_zip_bytes(),
+        "unembed-empty.zip": unembed_empty_zip_bytes(),
     }
     for name, data in files.items():
         if not data:
