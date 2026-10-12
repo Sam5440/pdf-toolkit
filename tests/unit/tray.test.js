@@ -1,4 +1,4 @@
-// 暂存区数据层单测：入架/去重/全类型收件/产物包装/文件夹管理/移除/订阅/拖放还原
+// 暂存区数据层单测：入架/去重/全类型收件/产物包装/自动下载钩子(node 守卫)/文件夹管理/重命名/移除/订阅/拖放还原
 // （node 环境无 indexedDB：持久层自动降级为 no-op，持久化行为归 e2e 覆盖）
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
@@ -6,7 +6,7 @@ import {
   removeFromTray, clearTray, trayItems, trayCount, trayBytes,
   getTrayItem, resolveTrayFiles, onTrayChange, isPdf, isPreviewable,
   trayFolders, createTrayFolder, setTrayItemFolder, renameTrayFolder,
-  removeTrayFolder, normalizeFolderPath,
+  removeTrayFolder, renameTrayItem, normalizeFolderPath,
 } from '../../src/core/tray.js';
 
 function pdfFile(name = 'a.pdf', size = 1234) {
@@ -112,6 +112,65 @@ describe('addResultArtifacts（引擎产物入口）', () => {
     expect(addResultArtifacts(undefined)).toBe(0);
     expect(addResultArtifacts([])).toBe(0);
     expect(addResultArtifacts([null])).toBe(0);
+  });
+
+  it('node 环境（无 document）产物入架不触发下载也不报错（autoDownload 守卫）', async () => {
+    expect(() => addResultArtifacts([
+      { name: 'a.pdf', mime: 'application/pdf', bytes: new Uint8Array([1]) },
+      { name: 'b.pdf', mime: 'application/pdf', bytes: new Uint8Array([2]) },
+    ])).not.toThrow();
+    expect(trayCount()).toBe(2);
+    await new Promise((r) => setTimeout(r, 0)); // 异步钩子走完也不抛未捕获错误
+  });
+});
+
+describe('renameTrayItem（暂存项重命名）', () => {
+  it('改名成功：name 与底层 File 同步更新，字节与大小不变', async () => {
+    const a = addToTray(pdfFile('a.pdf', 100));
+    const bytes0 = new Uint8Array(await a.file.arrayBuffer());
+    expect(renameTrayItem(a.id, '报告-终版.pdf')).toBe(true);
+    expect(a.name).toBe('报告-终版.pdf');
+    expect(a.file.name).toBe('报告-终版.pdf');
+    expect(a.file.size).toBe(100);
+    expect(new Uint8Array(await a.file.arrayBuffer())).toEqual(bytes0);
+    expect(getTrayItem(a.id).name).toBe('报告-终版.pdf');
+  });
+
+  it('resolveTrayFiles 还原的是新名字的 File（改名传导到编辑区）', () => {
+    const a = addToTray(pdfFile('a.pdf'));
+    renameTrayItem(a.id, 'b.pdf');
+    expect(resolveTrayFiles([a.id])[0].name).toBe('b.pdf');
+  });
+
+  it('非法改名被拒绝：空名/纯空白/同名/未知 id 均返回 false 且原样保留', () => {
+    const a = addToTray(pdfFile('a.pdf'));
+    expect(renameTrayItem(a.id, '')).toBe(false);
+    expect(renameTrayItem(a.id, '   ')).toBe(false);
+    expect(renameTrayItem(a.id, 'a.pdf')).toBe(false);
+    expect(renameTrayItem('nope', 'x.pdf')).toBe(false);
+    expect(a.name).toBe('a.pdf');
+  });
+
+  it('非法字符经 sanitizeFilename 替换', () => {
+    const a = addToTray(pdfFile('a.pdf'));
+    expect(renameTrayItem(a.id, '报/告:*?.pdf')).toBe(true);
+    expect(a.name).toBe('报_告___.pdf');
+  });
+
+  it('改名触发订阅回调（列表自动刷新）', () => {
+    const a = addToTray(pdfFile('a.pdf'));
+    const fn = vi.fn();
+    onTrayChange(fn);
+    renameTrayItem(a.id, 'b.pdf');
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it('允许重命名为同名不同扩展名；暂存区允许出现同名文件', () => {
+    const a = addToTray(pdfFile('a.pdf'));
+    const b = addToTray(pdfFile('c.pdf'));
+    expect(renameTrayItem(a.id, '新名字.pdf')).toBe(true);
+    expect(renameTrayItem(b.id, '新名字.pdf')).toBe(true); // 不做重名校验
+    expect(trayItems().map((i) => i.name)).toEqual(['新名字.pdf', '新名字.pdf']);
   });
 });
 

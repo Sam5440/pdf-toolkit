@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { ssimGray, grayFromImageData } from '../../src/core/ssim.js';
 import { lineDiff, pageTextDiffs } from '../../src/core/textdiff.js';
 import { planCandidates, refineCandidates, candidateId, pickBest, labelOf } from '../../src/core/compress-planner.js';
-import { fmtBytes, sanitizeFilename, esc } from '../../src/core/format.js';
+import { fmtBytes, sanitizeFilename, esc, fmtTrayTime } from '../../src/core/format.js';
 import { sanitizeOptions } from '../../src/core/history.js';
 
 describe('SSIM', () => {
@@ -104,6 +104,15 @@ describe('format 安全渲染', () => {
   it('fmtBytes', () => {
     expect(fmtBytes(1024)).toBe('1.0 KB');
     expect(fmtBytes(null)).toBe('—');
+  });
+  it('fmtTrayTime：当年 MM-DD HH:mm，跨年只显日期，无效返回空', () => {
+    const now = new Date();
+    const sameYear = new Date(now.getFullYear(), 0, 5, 8, 7);
+    expect(fmtTrayTime(sameYear.getTime())).toBe('01-05 08:07');
+    const pastYear = new Date(now.getFullYear() - 1, 11, 31, 23, 59);
+    expect(fmtTrayTime(pastYear.getTime())).toBe(`${now.getFullYear() - 1}-12-31`);
+    expect(fmtTrayTime(0)).toBe('');
+    expect(fmtTrayTime(NaN)).toBe('');
   });
 });
 

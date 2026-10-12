@@ -86,7 +86,7 @@ test.describe('PDF 暂存区', () => {
   test('单件预览：点击暂存项直接打开该 PDF', async ({ page }) => {
     await openTool(page, 'viewer');
     await upload(page, ['multi3.pdf']);
-    await page.locator('.tray-item').first().click();
+    await page.locator('.tray-item .ti-name').first().click();
     await expect(page.locator('.pv-wrap')).toBeVisible();
     await expect(page.locator('.pv-doc')).toHaveCount(1);
     await expect(page.locator('.pv-canvas').first()).toBeVisible({ timeout: 20_000 });
@@ -121,7 +121,7 @@ test.describe('PDF 暂存区', () => {
     await rail.locator('[data-tray-upload]').click();
     (await chooserP).setFiles([path.join(FIXTURES, 'photo_l.jpg')]);
     await expect(rail.locator('[data-tray-item]')).toHaveCount(1);
-    await rail.locator('.tray-item').first().click();
+    await rail.locator('.tray-item .ti-name').first().click();
     await expect(page.locator('.pv-wrap')).toBeVisible();
     await expect(page.locator('.pv-img')).toBeVisible();
     await expect(page.locator('.pv-img')).toHaveAttribute('alt', 'photo_l.jpg');

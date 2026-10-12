@@ -2,7 +2,7 @@
 // 上传与生成结果自动镜像到这里；PDF / 图片 / 其他产物均可入架。
 // 支持文件夹分组（类文件管理），全部内容经 IndexedDB（tray-store）持久化，
 // 刷新/重启浏览器后自动恢复。文件全部留在浏览器本机，不出网络。
-import { uid } from './format.js';
+import { uid, sanitizeFilename } from './format.js';
 import { log } from './logs.js';
 
 /** 暂存项内部拖放的数据类型（dragstart/drop 约定） */
@@ -231,7 +231,7 @@ export function addFilesToTray(files, meta = {}) {
  */
 export function addResultArtifacts(artifacts, opts = {}) {
   if (!Array.isArray(artifacts)) return 0;
-  let n = 0;
+  const added = [];
   for (const a of artifacts) {
     if (!a || a.bytes == null) continue;
     const mime = inferMime(a.name, a.mime);
@@ -240,10 +240,43 @@ export function addResultArtifacts(artifacts, opts = {}) {
       ? a.bytes
       : new File([blob], a.name, { type: mime });
     const before = items.length;
-    addToTray(file, { source: 'result', name: a.name, mime, folder: opts.folder });
-    if (items.length > before) n += 1;
+    const item = addToTray(file, { source: 'result', name: a.name, mime, folder: opts.folder });
+    if (items.length > before) added.push(item);
   }
-  return n;
+  if (added.length) autoDownloadAdded(added, opts.folder || '');
+  return added.length;
+}
+
+/** 任务产物自动下载（设置 autoDownload，默认开）：单产物直接下载，多产物打包 ZIP。
+ *  node 单测环境无 document，直接跳过；失败不影响任务结果。 */
+async function autoDownloadAdded(addedItems, folder) {
+  if (typeof document === 'undefined') return;
+  try {
+    const { getSettings } = await import('./settings.js');
+    if (getSettings().autoDownload === false) return;
+    const { downloadArtifact, downloadZip } = await import('./download.js');
+    const arts = addedItems.map((it) => ({ name: it.name, mime: it.mime, bytes: it.file }));
+    if (arts.length === 1) downloadArtifact(arts[0]);
+    else downloadZip(arts, `${sanitizeFilename(folder || '输出文件')}.zip`);
+  } catch { /* 自动下载失败不影响产物 */ }
+}
+
+/** 重命名暂存项：重建同名 File（file.name 只读）使新名称同步传导到编辑区/产物命名，
+ *  返回是否成功（空名/未变化视为失败）。暂存区允许同名文件，不做重名校验。 */
+export function renameTrayItem(id, name) {
+  const it = getTrayItem(id);
+  if (!it) return false;
+  const raw = String(name ?? '').trim();
+  if (!raw) return false;
+  const clean = sanitizeFilename(raw);
+  if (clean === it.name) return false;
+  const file = new File([it.file], clean, { type: it.file.type || it.mime });
+  try { file.__trayId = it.id; } catch { /* 只读对象忽略 */ }
+  it.file = file;
+  it.name = clean;
+  persistPut(it);
+  emit();
+  return true;
 }
 
 /** @returns {boolean} 是否真的移除了 */

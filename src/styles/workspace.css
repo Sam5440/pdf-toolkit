@@ -294,7 +294,7 @@ body.tray-collapsed .dopa-btn { right: 18px; }
 
 /* ---- 右侧 PDF 暂存区 ---- */
 .tray-rail {
-  width: 300px; flex-shrink: 0; background: var(--card);
+  width: var(--tray-w, 340px); flex-shrink: 0; background: var(--card);
   border-left: 1px solid var(--border);
   display: flex; flex-direction: column; position: sticky; top: 0;
   height: 100vh; overflow: hidden;
@@ -302,6 +302,22 @@ body.tray-collapsed .dopa-btn { right: 18px; }
   transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.22s ease,
     border-left-width 0.3s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s linear 0s;
 }
+/* 拖拽调宽进行中：杀掉宽度过渡，跟手 */
+.tray-rail.tray-resizing { transition: none; }
+/* 左缘拖拽调宽手柄（桌面端；≤1020px 抽屉态隐藏） */
+.tray-resizer {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 6px;
+  cursor: col-resize; z-index: 6; flex-shrink: 0;
+}
+.tray-resizer::after {
+  content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+  background: var(--border); transition: background 0.15s;
+}
+.tray-resizer:hover::after, .tray-rail.tray-resizing .tray-resizer::after { background: var(--primary); }
+/* 拖宽进行中：行/卡片可拖拽进编辑器，原生拖拽命中即 pointercancel——隔离其命中与选中 */
+body.tray-resizing { user-select: none; }
+body.tray-resizing [data-tray-item] { pointer-events: none; }
+@media (max-width: 1020px) { .tray-resizer { display: none; } }
 /* visibility 延迟到收合动画结束后再隐藏（展开时基态规则立即恢复可见） */
 body.tray-collapsed .tray-rail {
   width: 0; opacity: 0; border-left-width: 0; visibility: hidden; pointer-events: none;
@@ -375,8 +391,14 @@ body.tray-collapsed .tray-rail {
 .tray-item .ti-ico { color: var(--primary); flex-shrink: 0; display: inline-flex; }
 .tray-item .ti-ico .icon-svg { width: 18px; height: 18px; }
 .ti-info { flex: 1; min-width: 0; }
-.ti-name { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 文件名最多两行折行显示（约 30 字），超出再省略 */
+.ti-name {
+  font-size: 12.5px; font-weight: 600;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; white-space: normal; word-break: break-all;
+}
 .ti-meta { font-size: 11px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.ti-time { color: var(--muted); }
 .tray-actions { display: flex; gap: 3px; flex-shrink: 0; }
 .btn-xs { padding: 2px 8px; font-size: 11.5px; border-radius: 5px; }
 
@@ -393,7 +415,11 @@ body.tray-collapsed .tray-rail {
 .tray-cover img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
 .tray-cover .spinner { color: var(--muted); }
 .tray-cover-fallback .icon-svg { width: 26px; height: 26px; color: var(--muted); }
-.tray-card-name { font-size: 12px; font-weight: 600; margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tray-card-name {
+  font-size: 12px; font-weight: 600; margin-top: 6px;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; white-space: normal; word-break: break-all;
+}
 .tray-card-meta { font-size: 10.5px; margin-top: 2px; display: flex; gap: 4px; align-items: center; }
 .tray-card-actions {
   position: absolute; top: 10px; right: 10px; display: none; gap: 2px;
@@ -428,6 +454,10 @@ body.tray-collapsed .tray-rail {
 .tray-folder-input { margin-bottom: 8px; }
 .tray-folder-input .input, .tray-folder-rename {
   width: 100%; font-size: 12.5px; padding: 6px 8px;
+}
+/* 暂存项行内重命名输入（替换 .ti-name / .tray-card-name 节点） */
+.tray-item-rename {
+  width: 100%; min-width: 0; font-size: 12px; font-weight: 600; padding: 2px 6px;
 }
 .tray-move-sel {
   display: none; /* 行内悬浮出现：默认收起避免挤压文件名（列表行宽有限） */

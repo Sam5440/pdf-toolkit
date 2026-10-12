@@ -871,6 +871,9 @@ async function openSettings() {
     };
     return i;
   })(), '令牌：{name} 原文件名 · {op} 操作 · {params} 参数（超 10 字符截断）· {time} 时间 · {i} 序号。留空恢复默认。多产物会自动追加页码/序号'));
+  const autoDlCb = checkbox('任务结束后自动下载生成的文件（多个产物自动打包为 ZIP）', s.autoDownload !== false);
+  autoDlCb._input.onchange = () => { setSetting('autoDownload', autoDlCb._input.checked); };
+  box.appendChild(autoDlCb);
 
   // ---- 任务历史 ----
   box.appendChild(secTitle('任务历史'));

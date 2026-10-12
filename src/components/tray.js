@@ -2,12 +2,12 @@
 // （类文件管理：新建/重命名/拖动/删除），可拖拽到左侧编辑区选取，列表/封面双视图，
 // 单件与一键预览全部。全局单例：跨页面导航共享同一个 DOM 节点；内容经 IndexedDB
 // 持久化，刷新后自动恢复。
-import { esc, fmtBytes, sanitizeFilename } from '../core/format.js';
+import { esc, fmtBytes, fmtTrayTime, sanitizeFilename } from '../core/format.js';
 import {
   trayItems, trayCount, trayBytes, trayFolders, removeFromTray, clearTray,
   onTrayChange, TRAY_MIME, getTrayItem, isPdf, isPreviewable, addFilesToTray,
   createTrayFolder, setTrayItemFolder, renameTrayFolder, removeTrayFolder,
-  normalizeFolderPath,
+  renameTrayItem, normalizeFolderPath,
 } from '../core/tray.js';
 import { pickFiles, validateFile } from '../core/files.js';
 import { sendToActivePanel } from './input.js';
@@ -18,6 +18,9 @@ import { ensureDoc, run } from '../core/engine.js';
 
 const COLLAPSE_KEY = 'pdftoolkit.tray.collapsed';
 const VIEW_KEY = 'pdftoolkit.tray.view';
+const TRAY_WIDTH_KEY = 'pdftoolkit.tray.width';
+const TRAY_WIDTH_MIN = 260;
+const TRAY_WIDTH_MAX = 760;
 const PREVIEW_DPI = 64;
 const COVER_DPI = 40;
 
@@ -368,6 +371,34 @@ function folderHeader(path, rerender) {
   return head;
 }
 
+/** 暂存项进入行内重命名（列表行/封面卡共用）：替换名称节点为输入框，Enter 确认 / Esc 取消 */
+function beginItemRename(it, rerender) {
+  const host = railEl.querySelector(`[data-tray-item="${it.id}"]`);
+  const nameEl = host?.querySelector('.ti-name, .tray-card-name');
+  if (!nameEl) return;
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'input tray-item-rename';
+  input.value = it.name;
+  input.setAttribute('aria-label', `重命名文件 ${it.name}`);
+  nameEl.replaceWith(input);
+  input.focus();
+  input.select();
+  let done = false; // Enter/Escape 后 input 被移除仍可能补发 blur，防止重复提交/取消后误提交
+  const commit = () => {
+    if (done) return;
+    done = true;
+    const v = input.value.trim();
+    if (v && v !== it.name && !renameTrayItem(it.id, v)) toast('重命名失败：名称无效', 'error');
+    rerender();
+  };
+  input.onkeydown = (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); commit(); }
+    else if (e.key === 'Escape') { e.preventDefault(); done = true; rerender(); }
+  };
+  input.onblur = commit;
+}
+
 /** 文件夹头部进入行内重命名 */
 function beginRename(head, path, rerender) {
   const nameEl = head.querySelector('[data-name]');
@@ -379,7 +410,10 @@ function beginRename(head, path, rerender) {
   nameEl.replaceWith(input);
   input.focus();
   input.select();
+  let done = false; // 同上：移除 input 后补发的 blur 不再提交
   const commit = () => {
+    if (done) return;
+    done = true;
     const to = normalizeFolderPath(input.value);
     if (to && to !== path) {
       const n = renameTrayFolder(path, to);
@@ -389,7 +423,7 @@ function beginRename(head, path, rerender) {
   };
   input.onkeydown = (e) => {
     if (e.key === 'Enter') { e.preventDefault(); commit(); }
-    else if (e.key === 'Escape') { e.preventDefault(); rerender(); }
+    else if (e.key === 'Escape') { e.preventDefault(); done = true; rerender(); }
   };
   input.onblur = commit;
 }
@@ -410,6 +444,56 @@ function buildRail() {
     <div class="tray-body" data-body></div>
     <div class="tray-foot" data-foot></div>`;
   el.querySelector('[data-ico]').appendChild(iconNode('tray'));
+
+  // 左缘拖拽调宽（桌面端）：宽度持久化到 localStorage，双击恢复默认
+  const resizer = document.createElement('div');
+  resizer.className = 'tray-resizer';
+  resizer.title = '拖拽调整宽度（双击恢复默认）';
+  resizer.setAttribute('role', 'separator');
+  resizer.setAttribute('aria-label', '调整暂存区宽度');
+  resizer.setAttribute('aria-orientation', 'vertical');
+  try {
+    const stored = parseInt(localStorage.getItem(TRAY_WIDTH_KEY), 10);
+    if (stored >= TRAY_WIDTH_MIN && stored <= TRAY_WIDTH_MAX) el.style.setProperty('--tray-w', `${stored}px`);
+  } catch { /* 忽略 */ }
+  let dragging = false;
+  const onMove = (e) => {
+    if (!dragging) return;
+    const max = Math.min(TRAY_WIDTH_MAX, window.innerWidth - 320);
+    const w = Math.max(TRAY_WIDTH_MIN, Math.min(max, window.innerWidth - e.clientX));
+    el.style.setProperty('--tray-w', `${w}px`);
+  };
+  const endDrag = () => {
+    if (!dragging) return;
+    dragging = false;
+    el.classList.remove('tray-resizing');
+    document.body.classList.remove('tray-resizing');
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', endDrag);
+    window.removeEventListener('pointercancel', endDrag);
+    window.removeEventListener('dragstart', noNativeDrag, true);
+    try { localStorage.setItem(TRAY_WIDTH_KEY, String(Math.round(el.getBoundingClientRect().width))); } catch { /* 忽略 */ }
+  };
+  // 行/卡片可拖拽进编辑器：拖宽第一步后轨道边缘会越过指针，原生拖拽机制命中可拖元素
+  // 即接管并 pointercancel（实测 dragstart@tray-item）——拖宽期间必须拦掉 dragstart。
+  const noNativeDrag = (e) => e.preventDefault();
+  resizer.addEventListener('pointerdown', (e) => {
+    if (matchMedia('(max-width: 1020px)').matches) return; // 抽屉态宽度固定
+    dragging = true;
+    el.classList.add('tray-resizing');
+    document.body.classList.add('tray-resizing'); // CSS 隔离行 hover/命中，双保险
+    // 监听挂 window：指针移出手柄/窗口外仍跟随（不依赖 setPointerCapture 的兼容性）。
+    // 不 preventDefault：会抑制兼容鼠标事件导致 dblclick 复位失效（防选中靠 body.tray-resizing）。
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+    window.addEventListener('dragstart', noNativeDrag, true);
+  });
+  resizer.addEventListener('dblclick', () => {
+    el.style.removeProperty('--tray-w');
+    try { localStorage.removeItem(TRAY_WIDTH_KEY); } catch { /* 忽略 */ }
+  });
+  el.appendChild(resizer);
   const body = el.querySelector('[data-body]');
   const tools = el.querySelector('[data-tools]');
   const foot = el.querySelector('[data-foot]');
@@ -625,6 +709,9 @@ function buildRail() {
     });
     addBtn.title = '加入左侧编辑区（也可直接拖动）';
     addBtn.setAttribute('aria-label', `把 ${it.name} 加入编辑区`);
+    const renBtn = button('改名', 'btn-ghost btn-xs', () => beginItemRename(it, renderBody));
+    renBtn.title = '重命名（回车确认，Esc 取消）';
+    renBtn.setAttribute('aria-label', `重命名文件 ${it.name}`);
     const dlBtn = button('下载', 'btn-ghost btn-xs', async () => {
       downloadArtifact({ name: it.name, mime: it.mime || 'application/pdf', bytes: it.file });
     });
@@ -632,7 +719,7 @@ function buildRail() {
     const rmBtn = button('✕', 'btn-ghost btn-xs tray-rm', () => removeFromTray(it.id));
     rmBtn.title = '从暂存区移除';
     rmBtn.setAttribute('aria-label', `移除 ${it.name}`);
-    wrap.append(addBtn, dlBtn, rmBtn);
+    wrap.append(addBtn, renBtn, dlBtn, rmBtn);
     return wrap;
   }
 
@@ -646,7 +733,7 @@ function buildRail() {
       <span class="ti-ico" data-ico></span>
       <div class="ti-info">
         <div class="ti-name" title="${esc(it.name)}">${esc(it.name)}</div>
-        <div class="ti-meta muted-sm">${fmtBytes(it.size)}${pageCache.has(it.id) ? ` · ${pageCache.get(it.id)} 页` : ''} ${sourceBadge(it.source)}</div>
+        <div class="ti-meta muted-sm">${fmtBytes(it.size)}${pageCache.has(it.id) ? ` · ${pageCache.get(it.id)} 页` : ''} ${sourceBadge(it.source)}${fmtTrayTime(it.addedAt) ? `<span class="ti-time">加入于 ${fmtTrayTime(it.addedAt)}</span>` : ''}</div>
       </div>`;
     row.querySelector('[data-ico]').appendChild(iconNode(isPdf(it.name, it.mime) ? 'doc' : 'image'));
     row.appendChild(itemActions(it));
@@ -670,7 +757,7 @@ function buildRail() {
     card.innerHTML = `
       <div class="tray-cover"><span class="spinner"></span></div>
       <div class="tray-card-name" title="${esc(it.name)}">${esc(it.name)}</div>
-      <div class="tray-card-meta muted-sm"><span data-tray-pages="${it.id}">${pageCache.has(it.id) ? `${pageCache.get(it.id)} 页` : fmtBytes(it.size)}</span> ${sourceBadge(it.source)}</div>`;
+      <div class="tray-card-meta muted-sm"><span data-tray-pages="${it.id}">${pageCache.has(it.id) ? `${pageCache.get(it.id)} 页` : fmtBytes(it.size)}</span> ${sourceBadge(it.source)}${fmtTrayTime(it.addedAt) ? `<span class="ti-time">加入于 ${fmtTrayTime(it.addedAt)}</span>` : ''}</div>`;
     const acts = itemActions(it);
     acts.classList.add('tray-card-actions');
     card.appendChild(acts);

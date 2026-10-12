@@ -61,6 +61,17 @@ export function nowTimeStr() {
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 
+/** 暂存区加入时间小字：当年 MM-DD HH:mm，跨年只显 YYYY-MM-DD；无效时间返回空串 */
+export function fmtTrayTime(ts) {
+  const dt = new Date(ts);
+  if (!ts || Number.isNaN(dt.getTime())) return '';
+  const p = (n) => String(n).padStart(2, '0');
+  if (dt.getFullYear() === new Date().getFullYear()) {
+    return `${p(dt.getMonth() + 1)}-${p(dt.getDate())} ${p(dt.getHours())}:${p(dt.getMinutes())}`;
+  }
+  return `${dt.getFullYear()}-${p(dt.getMonth() + 1)}-${p(dt.getDate())}`;
+}
+
 export function uid(prefix = 'id') {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;
 }

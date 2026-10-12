@@ -9,6 +9,7 @@ import { progressCard, toast, button, field, textInput, numberInput, select } fr
 import { fmtBytes, todayStr, nowTimeStr } from '../core/format.js';
 import { recordTaskOrButton, recordNote, capturePageForm } from '../core/tasklog.js';
 import { downloadArtifact } from '../core/download.js';
+import { addResultArtifacts } from '../core/tray.js';
 
 registerTool({
   id: 'watermark',
@@ -154,6 +155,7 @@ registerTool({
       const t0 = Date.now();
       try {
         const art = await applyWatermarkMain({ doc, spec, vars });
+        addResultArtifacts([art]); // 本地 pdf-lib 产出（未经引擎 run）：入架对齐其他工具
         pc.done();
         const info = document.createElement('div');
         info.className = 'card';
@@ -229,6 +231,7 @@ registerTool({
       const t0 = Date.now();
       try {
         const art = await applyWatermarkMain({ doc, spec, vars });
+        addResultArtifacts([art]); // 本地 pdf-lib 产出（未经引擎 run）：入架对齐其他工具
         pc.done();
         renderArtifactCard(art, doc, `全屏水印完成：密度 ${layer.density} 列 · ${layer.rotation}° · ${fmtBytes(art.bytes.byteLength)} · 用时 ${Math.round((Date.now() - t0) / 100) / 10}s`, { fullscreen: true, text, density: layer.density, angle: layer.rotation, opacity: layer.opacity, side: layer.layerSide });
       } catch (e) {

@@ -98,8 +98,8 @@ test.describe('任务历史与一键复原', () => {
     await (await chooserP).setFiles(['tests/fixtures/out/multi3.pdf']);
     await page.getByRole('button', { name: '开始执行' }).click();
     await expect(page.getByText(/工作流完成/)).toBeVisible({ timeout: 120000 });
-    // 两步都到「完成」态；产物徽章：旋转 1 个，提取文本的 TXT 为客户端产物计 0
-    await expect(page.locator('[data-status]', { hasText: '完成 · 产物 1' })).toHaveCount(1);
+    // 两步都到「完成」态；产物徽章：旋转 PDF 与提取文本 TXT 均镜像入暂存区，各计 1
+    await expect(page.locator('[data-status]', { hasText: '完成 · 产物 1' })).toHaveCount(2);
     await expect(page.locator('[data-status]', { hasText: /^完成/ })).toHaveCount(2);
     expect(await page.locator('[data-tray-item]').count()).toBeGreaterThan(trayBefore);
   });
