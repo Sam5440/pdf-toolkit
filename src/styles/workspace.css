@@ -196,7 +196,10 @@ body.tray-collapsed .dopa-btn { right: 18px; }
   max-height: calc(100vh - 86px); overflow-y: auto;
 }
 @media (max-width: 1020px) {
-  .workspace { flex-direction: column; }
+  /* stretch：列布局下 ws-main 不再 shrink-to-fit——nowrap 内容（如 Select 长选项）的
+     max-content 会把主栏撑出视口（375 宽 filebed 实测横向溢出 47px），stretch 后
+     由行内 ellipsis / flex-wrap 兜底；内容较窄的页面宽度不变，无回归面 */
+  .workspace { flex-direction: column; align-items: stretch; }
   .param-panel { width: 100%; position: static; max-height: none; }
   .sidebar { width: 64px; }
   .sidebar .side-brand .brand-text, .sidebar .side-link .link-text, .sidebar .side-group { display: none; }
@@ -251,6 +254,14 @@ body.tray-collapsed .dopa-btn { right: 18px; }
 .result-artifact .ra-info { flex: 1; min-width: 0; }
 .result-artifact .ra-name { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .result-artifact .ra-meta { font-size: 12px; color: var(--muted); }
+/* ≤640px：链接/文件名允许折行——nowrap 的 min-content 会把 shrink-to-fit 的 .ws-main
+   （.workspace 窄屏转列后 align-items:flex-start）撑出视口（长分享链接实测横向溢出）；
+   行允许换行 + info 给最小 basis，避免按钮组把 URL 挤成一字列（二维码缩略图行实测） */
+@media (max-width: 640px) {
+  .result-artifact { flex-wrap: wrap; }
+  .result-artifact .ra-info { flex: 1 1 150px; }
+  .result-artifact .ra-name { white-space: normal; word-break: break-all; }
+}
 
 /* 上传区 */
 .dropzone {

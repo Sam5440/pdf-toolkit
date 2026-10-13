@@ -12,7 +12,7 @@
 import { registerTool } from '../core.js';
 import { inputPanel } from '../../components/input.js';
 import { field, textInput, passwordInput, button, toast, select } from '../../components/ui.js';
-import { paramsCard } from './common.js';
+import { paramsCard, qrThumb } from './common.js';
 import { fmtBytes } from '../../core/format.js';
 import { recordTaskOrButton, recordNote, capturePageForm } from '../../core/tasklog.js';
 import { addUpload } from '../../core/uploads.js';
@@ -268,6 +268,7 @@ registerTool({
     function linkRow(url, meta) {
       const line = document.createElement('div');
       line.className = 'result-artifact';
+      line.appendChild(qrThumb(url)); // 行首二维码缩略图（点击放大/下载）
       const info = document.createElement('div');
       info.className = 'ra-info';
       const nm = document.createElement('div');
