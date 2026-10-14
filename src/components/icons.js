@@ -37,21 +37,16 @@ export const EMOJI = {
   viewerpref: '👁', redact: '⬛', sign: '✍️', formfill: '📋', formcreate: '🗃',
   flatten: '🥞', rasterize: '🧱', repair: '🛠', viewer: '👓', search: '🔎',
   passgen: '🔑', qrcode: '📱', scan: '📷', webpage: '🌐', invoice: '🧾',
-  createpdf: '📝', txtpdf: '📃', md2pdf: '⬇️', rtf2pdf: '📃', epub2pdf: '📖',
-  odf2pdf: '⭕', excelpdf: '📊', svgpdf: '📈', tiffpdf: '🗞', heicpdf: '📸',
-  imgconvert: '🔀', pdf2word: '📘', pdf2ppt: '📕', pdf2pptimg: '📽', pdf2excel: '📗', pdf2html: '🕸',
-  pdf2md: '📉', pdf2rtf: '📃', pdf2epub: '📚', pdf2odf: '🌏', pdf2tiff: '🗞',
-  pdf2svg: '🖋', webpconvert: '🔀', heicconvert: '🔀',
+  createpdf: '📝', txtpdf: '📃', md2pdf: '⬇️',
+  // 万能格式转换（吸收原 20 个「xx 转 xx」扩展工具的图标位）
+  convert: '🔀',
   'qrcode-scan': '📲', 'hash-calc': '🧮', crypt: '🗝️', imgocr: '🔠', filebed: '☁️',
   'image-bed': '🖼️', uploads: '🗂️', textbed: '🗒️', 'clipboard-files': '📋',
   'font-unembed': '🔓',
 };
 
 // 图标别名：某工具无专属 SVG 时复用语义最近的图标
-const ICON_ALIAS = {
-  webpconvert: 'imgconvert',
-  heicconvert: 'imgconvert',
-};
+const ICON_ALIAS = {};
 
 function resolveIcon(id) {
   return ICONS[id] || (ICON_ALIAS[id] ? ICONS[ICON_ALIAS[id]] : null) || FALLBACK;

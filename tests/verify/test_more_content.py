@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 """「更多」分组 安全/内容/导出 类工具产物校验（浏览器生产、python 独立交叉验证）。
 
-产物命名约定（e2e more-content.spec.js 以精确名保存到 tests/e2e/.artifacts/）：
+产物命名约定（e2e more-content.spec.js / convert.spec.js 以精确名保存到 tests/e2e/.artifacts/）：
   mc-pagenumbers.pdf  mc-sign.pdf  mc-redact.pdf  mc-form.pdf
-  mc-ff-noflat.pdf    mc-ff-flat.pdf  mc-flatten.pdf  mc-raster.pdf
-  mc-repair.pdf       mc-word.docx  mc-ppt.pptx  mc-excel.xlsx  mc-html.html
-  mc-md.md  mc-rtf.rtf  mc-epub.epub  mc-odt.odt  mc-tiff.tiff  mc-svg.zip
-  mc-pptimg.pptx
+  mc-ff-noflat.pdf    mc-ff-flat.pdf  mc-flatten.pdf  mc-raster.pdf  mc-repair.pdf
+  convert-pdf2docx.docx  convert-pdf2ppt.pptx  convert-pdf2excel.xlsx
+  convert-pdf2html.html  convert-pdf2md.md  convert-pdf2rtf.rtf
+  convert-pdf2epub.epub  convert-pdf2odt.odt  convert-pdf2tiff.tiff
+  convert-pdf2svg.zip    convert-pdf2pptimg.pptx
+  （原 mc-word/ppt/excel/... 系列 = 旧「PDF 转格式」独立工具，已并入万能格式转换）
 """
 import io
 import re
@@ -188,7 +190,7 @@ def test_repaired_pdf_opens():
 
 
 # ---------------------------------------------------------------------------
-# 导出族（zip 结构 / 文本标记）
+# 万能格式转换：PDF → Office/HTML/MD/RTF/EPUB/ODF/TIFF/SVG（zip 结构 / 文本标记）
 # ---------------------------------------------------------------------------
 
 def _zip_text(pattern):
@@ -197,33 +199,33 @@ def _zip_text(pattern):
         return {name: z.read(name) for name in z.namelist()}, p
 
 
-def test_docx_structure():
-    files, _ = _zip_text("mc-word.docx")
+def test_convert_docx_structure():
+    files, _ = _zip_text("convert-pdf2docx.docx")
     assert "word/document.xml" in files
     doc = files["word/document.xml"].decode("utf-8")
     assert "<w:document" in doc
     assert "Fixture" in doc, "DOCX 正文应保留原 PDF 文字"
 
 
-def test_xlsx_structure():
-    files, _ = _zip_text("mc-excel.xlsx")
+def test_convert_xlsx_structure():
+    files, _ = _zip_text("convert-pdf2excel.xlsx")
     assert "xl/worksheets/sheet1.xml" in files
     sheet = files["xl/worksheets/sheet1.xml"].decode("utf-8")
     assert "<worksheet" in sheet
     assert ("Fixture" in sheet) or any(ch.isdigit() for ch in sheet), "工作表应含文本或数字"
 
 
-def test_pptx_structure():
-    files, _ = _zip_text("mc-ppt.pptx")
+def test_convert_pptx_structure():
+    files, _ = _zip_text("convert-pdf2ppt.pptx")
     assert "ppt/slides/slide1.xml" in files
     slide = files["ppt/slides/slide1.xml"].decode("utf-8")
     assert "<p:sld" in slide
     assert "Fixture" in slide, "幻灯片应保留原 PDF 文字"
 
 
-def test_pptximg_structure():
+def test_convert_pptximg_structure():
     """图片型 PPTX：每页一帧整页图，跟随页面比例时 off=0,0 且图占满幻灯片。"""
-    files, _ = _zip_text("mc-pptimg.pptx")
+    files, _ = _zip_text("convert-pdf2pptimg.pptx")
     slides = sorted(n for n in files if n.startswith("ppt/slides/slide") and n.endswith(".xml"))
     media = sorted(n for n in files if n.startswith("ppt/media/"))
     assert len(slides) == 3, "multi3 共 3 页 → 3 帧幻灯片"
@@ -251,52 +253,52 @@ def test_pptximg_structure():
     assert abs(w / h - a4_ratio) < 0.02, f"媒体图比例异常：{w}x{h}"
 
 
-def test_odt_structure():
-    files, _ = _zip_text("mc-odt.odt")
+def test_convert_odt_structure():
+    files, _ = _zip_text("convert-pdf2odt.odt")
     assert "content.xml" in files
     assert files.get("mimetype", b"").startswith(b"application/vnd.oasis.opendocument.text")
     content = files["content.xml"].decode("utf-8")
     assert "Fixture" in content
 
 
-def test_epub_structure():
-    files, _ = _zip_text("mc-epub.epub")
+def test_convert_epub_structure():
+    files, _ = _zip_text("convert-pdf2epub.epub")
     assert "OEBPS/ch1.xhtml" in files
     ch = files["OEBPS/ch1.xhtml"].decode("utf-8")
     ET.fromstring(ch)  # XHTML 可解析
     assert "Fixture" in ch
 
 
-def test_rtf_content():
-    p = find_artifact("mc-rtf.rtf")
+def test_convert_rtf_content():
+    p = find_artifact("convert-pdf2rtf.rtf")
     raw = p.read_bytes()
     assert raw.startswith(b"{\\rtf1"), "RTF 文件头不符"
     assert (b"\\u" in raw) or (b"Fixture" in raw), "RTF 应含 \\u 转义或原文本"
 
 
-def test_html_content():
-    p = find_artifact("mc-html.html")
+def test_convert_html_content():
+    p = find_artifact("convert-pdf2html.html")
     html = p.read_text("utf-8")
     assert "<html" in html
     assert "Fixture" in html
 
 
-def test_md_content():
-    p = find_artifact("mc-md.md")
+def test_convert_md_content():
+    p = find_artifact("convert-pdf2md.md")
     md = p.read_text("utf-8")
     assert md.strip(), "Markdown 产物为空"
     assert "Fixture" in md
 
 
 # ---------------------------------------------------------------------------
-# TIFF / SVG
+# 万能格式转换：PDF → TIFF / SVG
 # ---------------------------------------------------------------------------
 
-def test_tiff_multipage():
-    """pdf2tiff 产物：PIL 可读，帧数 >= 3（multi3 全部页）。"""
+def test_convert_tiff_multipage():
+    """PDF → TIFF 产物：PIL 可读，帧数 >= 3（multi3 全部页）。"""
     from PIL import Image
 
-    p = find_artifact("mc-tiff.tiff")
+    p = find_artifact("convert-pdf2tiff.tiff")
     img = Image.open(str(p))
     assert getattr(img, "n_frames", 1) >= 3, f"TIFF 帧数不足：{getattr(img, 'n_frames', 1)}"
     img.seek(0)
@@ -305,9 +307,9 @@ def test_tiff_multipage():
     img.close()
 
 
-def test_svg_zip_contains_image():
-    """pdf2svg 产物：ZIP 内首个 SVG 可解析且含 <image>（位图封装）。"""
-    p = find_artifact("mc-svg.zip")
+def test_convert_svg_zip_contains_image():
+    """PDF → SVG 产物：ZIP 内首个 SVG 可解析且含 <image>（位图封装）。"""
+    p = find_artifact("convert-pdf2svg.zip")
     with zipfile.ZipFile(str(p)) as z:
         svgs = sorted(n for n in z.namelist() if n.lower().endswith(".svg"))
         assert svgs, "ZIP 中没有 SVG"

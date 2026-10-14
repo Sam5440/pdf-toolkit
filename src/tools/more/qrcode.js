@@ -21,6 +21,7 @@ registerTool({
   desc: '文本/网址生成二维码 PNG（样式/彩色/Logo 可选，也能嵌入 PDF）',
   accepts: 'pdf',
   multiple: false,
+  defaultFav: true,
   render(container) {
     const state = { logo: null }; // logo: ImageBitmap（当前预览用中央图标）
 

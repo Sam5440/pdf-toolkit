@@ -2,6 +2,8 @@
 export const TOOLS = [];
 
 export const GROUPS = [
+  // 实用工具置顶（用户要求排最前：首页第一分区 / 更多页第一分组 / ⌘K 与侧边栏同步置前）
+  { id: 'm-util', name: '实用工具', hiddenOnHome: true },
   // 核心功能分类（首页默认收藏所在）
   { id: 'optimize', name: '优化' },
   { id: 'pages', name: '页面' },
@@ -16,10 +18,8 @@ export const GROUPS = [
   { id: 'm-secure', name: '安全与隐私', hiddenOnHome: true },
   { id: 'm-fix', name: '优化与修复', hiddenOnHome: true },
   { id: 'm-topdf', name: '转换为 PDF', hiddenOnHome: true },
-  { id: 'm-frompdf', name: 'PDF 转格式', hiddenOnHome: true },
-  { id: 'm-img', name: '图片工具', hiddenOnHome: true },
+  // m-frompdf（PDF 转格式）与 m-img（图片工具）已整体并入 m-util 的「格式转换」
   { id: 'm-view', name: '查看与检索', hiddenOnHome: true },
-  { id: 'm-util', name: '实用工具', hiddenOnHome: true },
 ];
 
 export function registerTool(tool) {

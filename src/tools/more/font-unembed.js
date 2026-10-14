@@ -1,5 +1,5 @@
 // 移除字体嵌入限制（更多）：TTF/OTF/WOFF 的 OS/2.fsType → 0，可选输出「改名版」与原字体并存。
-// 字节手术在主线程完成（core/fontpatch.js，MB 级 O(n)，与 hash-calc/webpconvert 同类）；
+// 字节手术在主线程完成（core/fontpatch.js，MB 级 O(n)，与 hash-calc/convert 同类）；
 // zip 内 GBK 文件名自动修复；默认文件名/后缀格式与 问题文件/remove_font_embed_restrict.py 一致，UI 可自定义。
 import { registerTool } from '../core.js';
 import { inputPanel } from '../../components/input.js';
@@ -20,6 +20,7 @@ registerTool({
   desc: '解除 TTF/OTF/WOFF 字体的嵌入限制（fsType→0），可选输出改名版与原字体并存',
   accepts: 'font',
   multiple: false,
+  defaultFav: true,
   render(container) {
     const state = { docs: [] };
 

@@ -164,6 +164,7 @@ registerTool({
   desc: '把任意文件一键复制到系统剪贴板（图片全平台通用，其它文件走 Chromium 自定义格式可在浏览器间互贴），也可从剪贴板粘贴/读取文件，全程本地',
   accepts: 'any',
   multiple: true,
+  defaultFav: true,
   render(container) {
     const caps = detectClipboardCaps();
 

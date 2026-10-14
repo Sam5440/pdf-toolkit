@@ -1,4 +1,4 @@
-<!-- imgconvert：粉色图片框（山形+实心太阳）与粉色图片框（山形）之间橙色双向互换箭头——图片格式互转 -->
+<!-- convert：粉色图片框（山形+实心太阳）与粉色图片框（山形）之间橙色双向互换箭头——图片格式互转 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round">
   <g transform="rotate(-2 24 24)" stroke-width="2.5">
     <!-- 粉色图片框（源格式） -->

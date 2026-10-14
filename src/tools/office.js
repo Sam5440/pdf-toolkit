@@ -159,6 +159,17 @@ async function convertPptx(bytes, onPage, warnings) {
   }
 }
 
+/** docx/pptx File → [{name,bytes,mime}] 每页 JPEG（核心工具与「格式转换」共用） */
+export async function officeToPdfPages(file, onPage, warnings) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const isDocx = /\.docx$/i.test(file.name);
+  const pages = isDocx
+    ? await convertDocx(bytes, onPage, warnings)
+    : await convertPptx(bytes, onPage, warnings);
+  if (!pages.length) throw new Error('没有可转换的页面');
+  return pages;
+}
+
 registerTool({
   id: 'office',
   name: 'Word/PPT 转 PDF',
@@ -218,12 +229,7 @@ registerTool({
       const warnings = [];
       const t0 = Date.now();
       try {
-        const bytes = new Uint8Array(await doc.file.arrayBuffer());
-        const isDocx = /\.docx$/i.test(doc.name);
-        const pages = isDocx
-          ? await convertDocx(bytes, (i, n) => pc.set((i / n) * 80, `转换第 ${i}/${n} 页`), warnings)
-          : await convertPptx(bytes, (i, n) => pc.set((i / n) * 80, `转换第 ${i}/${n} 页`), warnings);
-        if (!pages.length) throw new Error('没有可转换的页面');
+        const pages = await officeToPdfPages(doc.file, (i, n) => pc.set((i / n) * 80, `转换第 ${i}/${n} 页`), warnings);
         pc.set(85, '合成 PDF…');
         const docsMap = new Map([[doc.id, doc]]);
         const res = await run('images.toPdf', {

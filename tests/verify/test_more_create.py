@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """「更多 / 创建 PDF」产物校验：位图页面非空白、QR 内容读回、格式转换产物、TIFF 页数。
 
-产物由 tests/e2e/more-create.spec.js 真实下载到 tests/e2e/.artifacts/，
-缺失时对应测试自动 skip（不算失败）。
+产物由 tests/e2e/more-create.spec.js 与 convert.spec.js 真实下载到 tests/e2e/.artifacts/，
+缺失时对应测试自动 skip（不算失败）。原 20 个「xx 转 xx」工具的产物校验已并入
+convert-* 系列（浏览器侧入口=万能格式转换）。
 """
 import pytest
 
@@ -50,27 +51,6 @@ def test_md2pdf_pdf():
     _assert_bitmap_pdf(find_artifact("md2pdf-out.pdf"))
 
 
-def test_rtf2pdf_pdf():
-    _assert_bitmap_pdf(find_artifact("rtf2pdf-out.pdf"))
-
-
-def test_epub2pdf_pdf():
-    """EPUB 两章节：至少 1 页（章节间有 pagebreak，多页也合法）+ 非空白。"""
-    _assert_bitmap_pdf(find_artifact("epub2pdf-out.pdf"), min_pages=1)
-
-
-def test_odf2pdf_pdf():
-    _assert_bitmap_pdf(find_artifact("odf2pdf-out.pdf"))
-
-
-def test_excelpdf_pdf():
-    _assert_bitmap_pdf(find_artifact("excelpdf-out.pdf"))
-
-
-def test_svgpdf_pdf():
-    _assert_bitmap_pdf(find_artifact("svgpdf-out.pdf"))
-
-
 def test_webpage_pdf():
     _assert_bitmap_pdf(find_artifact("webpage-out.pdf"))
 
@@ -81,14 +61,6 @@ def test_scan_pdf():
 
 def test_invoice_pdf():
     _assert_bitmap_pdf(find_artifact("invoice-out.pdf"))
-
-
-def test_tiffpdf_pages():
-    """TIFF 转 PDF：两页 TIFF → pypdf 页数=2。"""
-    from pypdf import PdfReader
-
-    r = PdfReader(str(find_artifact("tiffpdf-out.pdf")))
-    assert len(r.pages) == 2, f"tiffpdf 产物页数应=2，实际 {len(r.pages)}"
 
 
 def test_qrcode_roundtrip():
@@ -104,21 +76,50 @@ def test_qrcode_roundtrip():
     assert text == QR_CONTENT, f"二维码读回内容不一致：{text!r} != {QR_CONTENT!r}"
 
 
-def test_webpconvert_jpeg():
+# ---------------------------------------------------------------------------
+# 万能格式转换（convert）——原 20 个「xx 转 xx」扩展工具的产物校验入口
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("pattern,note", [
+    ("convert-txt2pdf.pdf", "txt"),
+    ("convert-csv2pdf.pdf", "csv"),
+    ("convert-rtf2pdf.pdf", "rtf"),
+    ("convert-epub2pdf.pdf", "epub"),
+    ("convert-odt2pdf.pdf", "odt"),
+    ("convert-xlsx2pdf.pdf", "xlsx"),
+    ("convert-svg2pdf.pdf", "svg"),
+    ("convert-webp2pdf.pdf", "webp"),
+])
+def test_convert_to_pdf_bitmap(pattern, note):
+    _assert_bitmap_pdf(find_artifact(pattern), note=f"（{note} → PDF）")
+
+
+def test_convert_tiff_pdf_pages():
+    """多页 TIFF → PDF：pypdf 页数=2。"""
+    from pypdf import PdfReader
+
+    r = PdfReader(str(find_artifact("convert-tiff2pdf.pdf")))
+    assert len(r.pages) == 2, f"TIFF→PDF 页数应=2，实际 {len(r.pages)}"
+
+
+def test_convert_two_images_pdf():
+    """两张图片合并 → 一个 PDF：页数=2。"""
+    from pypdf import PdfReader
+
+    r = PdfReader(str(find_artifact("convert-2img2pdf.pdf")))
+    assert len(r.pages) == 2, f"合并产物页数应=2，实际 {len(r.pages)}"
+
+
+@pytest.mark.parametrize("pattern,fmt", [
+    ("convert-webp2jpg.jpg", "JPEG"),
+    ("convert-webp2png.png", "PNG"),
+])
+def test_convert_webp_reencode(pattern, fmt):
+    """WebP 重编码：PIL 格式判定 + 尺寸与源一致。"""
     from PIL import Image
 
-    p = find_artifact("webpconvert-out.jpg")
+    p = find_artifact(pattern)
     with Image.open(p) as im:
-        assert im.format == "JPEG", f"格式应为 JPEG，实际 {im.format}"
-        with Image.open(fixture("photo.webp")) as src:
-            assert im.size == src.size, f"尺寸不一致：{im.size} != {src.size}"
-
-
-def test_webpconvert_png():
-    from PIL import Image
-
-    p = find_artifact("webpconvert-out.png")
-    with Image.open(p) as im:
-        assert im.format == "PNG", f"格式应为 PNG，实际 {im.format}"
+        assert im.format == fmt, f"格式应为 {fmt}，实际 {im.format}"
         with Image.open(fixture("photo.webp")) as src:
             assert im.size == src.size, f"尺寸不一致：{im.size} != {src.size}"

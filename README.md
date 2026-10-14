@@ -1,6 +1,6 @@
 # PDF 万能工具箱（纯浏览器端 PDF 工具）
 
-一个**纯前端**的 PDF 万能工具箱：15 个核心工具 + 58 个「更多」工具，所有文件处理都在你的浏览器内通过 WebAssembly/JS 完成，
+一个**纯前端**的 PDF 万能工具箱：15 个核心工具 + 39 个「更多」工具，所有文件处理都在你的浏览器内通过 WebAssembly/JS 完成，
 **文件字节绝不发送到任何服务器**。部署方只需提供静态资源服务，服务器上不留任何用户文件。
 
 > 🌐 **在线使用：<https://pdftools.isam.top/>** —— 已上线（Vercel 静态托管，`push` main 自动部署，1-2 分钟生效）
@@ -60,13 +60,14 @@
 
 ![水印工具页](docs/screenshots/tool-watermark-light.png)
 
-## 更多工具（58 个，对齐 PDF24）
+## 更多工具（39 个，对齐 PDF24）
 
 在 15 个核心工具之外，另有一组「更多」工具，集中在**「更多工具页」**（侧边栏「更多 → 更多工具页」，
 或首页底部入口）。**收藏系统**：首页只显示已收藏的工具（默认 = 15 个核心工具 +
-Markdown 转 PDF、PDF 转图片型 PPT、裁剪 PDF 和识别二维码等 10 个常用扩展工具，共 25 个），每张卡片右上角
+Markdown 转 PDF、裁剪 PDF、万能格式转换和生成二维码等 14 个常用扩展工具（「实用工具」
+分组整组默认收藏且排在最前），共 29 个），每张卡片右上角
 有 ★ 星标——白色为未收藏、黄色为已收藏，点击即收藏/取消并保存在本机浏览器；「更多工具页」按
-9 个功能分类展示全部扩展工具（核心工具也列在页尾目录，方便随时调整收藏），首页与专项页均按
+7 个功能分类展示全部扩展工具（核心工具也列在页尾目录，方便随时调整收藏），首页与专项页均按
 分类分区显示。设置里可一键恢复默认收藏。与 PDF24（tools.pdf24.org/zh）的完整功能对照见
 [docs/pdf24-comparison.md](docs/pdf24-comparison.md)。
 
@@ -76,9 +77,8 @@ Markdown 转 PDF、PDF 转图片型 PPT、裁剪 PDF 和识别二维码等 10 �
 | 信息与安全 | 修改文档信息 · 移除元数据 · 查看器偏好 · PDF 涂黑（真删除文字）· PDF 签署 · 填写 PDF 表单 · 创建可填写表单 · 密码生成器 |
 | 优化与修复 | 扁平化 PDF（表单/栅格双模式）· 栅格化 PDF · 修复 PDF |
 | 查看与检查 | PDF 查看器 · PDF 搜索 |
-| 创建与转换 | 生成 PDF · 文本/Markdown/RTF/EPUB/ODF/Excel/SVG/TIFF/HEIC 转 PDF · 网页转 PDF · 扫描件转 PDF · 发票生成 |
-| 图像与导出 | WebP/HEIC 转 JPG/PNG · 生成二维码 · PDF 转 Word/PPT/PPT（图片型）/Excel/HTML/Markdown/RTF/EPUB/ODF/TIFF/SVG |
-| 实用工具 | 识别二维码（本地解码）· 哈希计算（MD5/SHA-1/SHA-256/SHA-512）· 文本加解密（AES/DES/3DES/RC4/Base64/URL）· 图片文字识别（OCR）· 文件床（上传生成分享链接：内置可直传自动取链的 onlyfiles/tmpfiles，yohuo 稳定直链需按 docs/filebed-proxy.md 自部署 Worker 中转，支持自定义端点）· 图床（上传图片一键生成 URL/Markdown/HTML/BBCode 外链：GitHub 仓库稳定直链可嵌入，token 仅存本页内存；上传记录本地永久保存，支持失效检测与一键重传）· 文本床（文本/代码一键生成分享链接，6 个免费服务：rentry 永久可编辑 / dpaste / paste.gg / GitHub Gist / 文件床文本快传；编辑码存本机，记录永久保存可检测失效与重传）· 文件剪贴板（任意文件一键复制到系统剪贴板、从剪贴板粘贴/读取文件：图片转 PNG 全平台通用，其它文件走 Chromium 自定义格式可跨窗口互贴，全程本地）· 移除字体嵌入限制（TTF/OTF/WOFF 的 fsType→0 解锁嵌入，可选改名版与原字体并存，zip 内 GBK 文件名自动修复，文件名/后缀可自定义） |
+| 创建与转换 | 生成 PDF · 文本/Markdown 转 PDF · 网页转 PDF · 扫描件转 PDF · 发票生成 |
+| 实用工具 | **格式转换**（万能互转：PDF 与 Word/PPT/Excel/HTML/Markdown/RTF/EPUB/ODF/图片/TIFF/SVG/HEIC/WebP，上传自动识别源格式、目标随源联动；含 PDF 转图片/多页 TIFF/SVG、图片型 PPT、WebP/HEIC 转 JPG/PNG、RTF/EPUB/ODF/Excel/SVG/TIFF/HEIC 转 PDF 等原 20 个「xx 转 xx」工具全部能力）· 识别二维码（本地解码）· 哈希计算（MD5/SHA-1/SHA-256/SHA-512）· 文本加解密（AES/DES/3DES/RC4/Base64/URL）· 图片文字识别（OCR）· 文件床（上传生成分享链接：内置可直传自动取链的 onlyfiles/tmpfiles，yohuo 稳定直链需按 docs/filebed-proxy.md 自部署 Worker 中转，支持自定义端点）· 图床（上传图片一键生成 URL/Markdown/HTML/BBCode 外链：GitHub 仓库稳定直链可嵌入，token 仅存本页内存；上传记录本地永久保存，支持失效检测与一键重传）· 文本床（文本/代码一键生成分享链接，6 个免费服务：rentry 永久可编辑 / dpaste / paste.gg / GitHub Gist / 文件床文本快传；编辑码存本机，记录永久保存可检测失效与重传）· 文件剪贴板（任意文件一键复制到系统剪贴板、从剪贴板粘贴/读取文件：图片转 PNG 全平台通用，其它文件走 Chromium 自定义格式可跨窗口互贴，全程本地）· 移除字体嵌入限制（TTF/OTF/WOFF 的 fsType→0 解锁嵌入，可选改名版与原字体并存，zip 内 GBK 文件名自动修复，文件名/后缀可自定义） |
 
 > **Markdown 转 PDF/Word（双栏工作台 + 多引擎，默认收藏）**：左编辑器 + 右双模式
 > 预览（「即时」HTML 排版预览 /「PDF 版式」页面画布，滚动同步、全屏、加载示例），
@@ -88,10 +88,11 @@ Markdown 转 PDF、PDF 转图片型 PPT、裁剪 PDF 和识别二维码等 10 �
 > PDF/Word/预览三端一致），全部离线渲染，无需联网。表格上下留白对齐 GitHub 规范
 > （margin-bottom 16px≈12pt 视觉白隙）。
 >
-> **PDF 转图片型 PPT（默认收藏）**：每页渲染为整幅图片、铺满一帧幻灯片，观感与原
-> PDF 完全一致；幻灯片比例可跟随 PDF 首页（整页铺满无留白）或 16:9 / 4:3（等比
-> 适应 / 铺满裁切 / 拉伸三种填充方式），PNG/JPEG + DPI 可调。与文本级「PDF 转 PPT」
-> 互补——后者文字可编辑，前者观感 1:1。
+> **格式转换（万能互转，默认收藏）**：上传自动识别源格式（可手动改），目标列表随源
+> 联动，参数按「源>目标」组合切换——合并原 20 个「xx 转 xx」扩展工具的全部能力：
+> PDF 转 Word/PPT/Excel/HTML/Markdown/RTF/EPUB/ODF（文本级）、PDF 转图片/多页
+> TIFF/SVG/图片型 PPT（幻灯片比例可跟随 PDF 首页或 16:9 / 4:3，观感 1:1），
+> RTF/EPUB/ODF/Excel/SVG/TIFF/HEIC/WebP 转 PDF，WebP/HEIC 转 JPG/PNG（方向自动纠正）。
 >
 > **多引擎输出**（全部浏览器内完成，文件不出浏览器）：
 > - PDF：①内置文本引擎（嵌入 Noto Sans SC，可框选/搜索/复制，公式图形高清混排）；
@@ -106,30 +107,30 @@ Markdown 转 PDF、PDF 转图片型 PPT、裁剪 PDF 和识别二维码等 10 �
 > 一键产出 **HTML 文件 + PDF** 双产物；内置引擎正文重排（文字可选中），可选「打印引擎」
 > 走浏览器打印排版。粘贴源码在沙箱 iframe 中安全预览（全禁脚本）。
 >
-> 文本转 PDF、生成 PDF、RTF/EPUB/ODF/Excel 转 PDF 等全部文本类工具同样输出文本型
+> 文本转 PDF、生成 PDF 与格式转换（RTF/EPUB/ODF/Excel→PDF）等全部文本类工具同样输出文本型
 > PDF。字库再生成见 `scripts/build_text_fonts.py`。
 
 ## 界面与交互
 
 ### 三套图标方案
 
-界面图标默认使用 **78 个**按统一规范手工绘制的单色线描 SVG（`src/assets/icons/`，
+界面图标默认使用 **75 个**按统一规范手工绘制的单色线描 SVG（`src/assets/icons/`，
 viewBox 48、2.5 线宽、currentColor 随主题）。设置页提供「图标方案」切换，三套语义一一对应：
 
 | 方案 | 说明 |
 |---|---|
 | **手绘线描 SVG**（默认） | 单色线描，currentColor 随明暗主题 |
-| **多彩手绘 SVG** | 78 个同构图多彩版本（固定 10 色调色板、微倾手绘技法） |
+| **多彩手绘 SVG** | 75 个同构图多彩版本（固定 10 色调色板、微倾手绘技法） |
 | **原版 emoji** | 系统 emoji 字符 |
 
 规范与「新功能必须三套齐备」的硬性细则见 [docs/ICON-GUIDELINES.md](docs/ICON-GUIDELINES.md)。
 
 ### 壳层功能
 
-- **首页收藏制**：首页只显示已收藏的工具（默认 17 个），卡片右上角 ★ 收藏/取消；
+- **首页收藏制**：首页只显示已收藏的工具（默认 29 个），卡片右上角 ★ 收藏/取消；
   左上角「PDF」品牌与侧边栏「首页」随时回到首页。
 - **⌘K 全局搜索**：任意页面按 `⌘K` / `Ctrl+K`（或点顶栏「搜索工具…」）唤起命令面板，
-  覆盖全部 73 个工具的名称/介绍/关键词，含主题切换、历史、设置等快捷操作；
+  覆盖全部 54 个工具的名称/介绍/关键词，含主题切换、历史、设置等快捷操作；
   多关键词 AND 匹配、命中高亮、↑↓/Enter 键盘导航。
 - **右侧 PDF 暂存区**：可直接在暂存区上传 PDF（「上传」按钮 / 空态点击 / 把文件
   拖到面板上），工具页上传与处理生成的 PDF 也会自动入架（跨工具持久，内存态）；
@@ -168,7 +169,7 @@ macOS 可双击 `启动PDF工具箱.command`；旧版命令行压缩工具用 `�
 运行资产分两类：**字体/OCR 语言包/pdf.js 资源已随仓库分发**（`public/fonts`、
 `public/tessdata`、`public/pdfjs`，约 40 MB，克隆即用）；**重型 WASM 引擎不进 git**，
 首次构建前需重建到 `public/engines/`（缺了它只有 Markdown 转 PDF 的 Typst/Pandoc
-引擎会 404，其余 63 个工具不受影响）：
+引擎会 404，其余 53 个工具不受影响）：
 
 ```bash
 node scripts/fetch-engines.mjs       # pandoc.wasm 58MB + typst wasm 28MB
@@ -230,8 +231,8 @@ Caddy 更简单：静态文件服务默认带正确 MIME，直接 `pdftool.examp
     components/                ui.js（shadcn 风格基件）/ shadcn.js（控件自动增强）/ search.js（⌘K）/
                                tray.js（暂存区）/ input.js / icons.js（三套图标装载器）等
     tools/                     15 个核心工具控制器 + registry 注册表
-    tools/more/                58 个扩展工具 + common.js 公共件
-    assets/icons/              94 个手绘单色 SVG（构建期内联；icons-color/ 为多彩版）
+    tools/more/                39 个扩展工具 + common.js / convert-core.js 公共件
+    assets/icons/              75 个手绘单色 SVG（构建期内联；icons-color/ 为多彩版）
   public/engines/              重型 WASM 引擎（不进 git，fetch-engines.mjs 重建）
   public/fonts/                中文字体子集（水印/编辑/Typst 用）
   public/tessdata/             Tesseract 语言包（本地分发，处理不联网）

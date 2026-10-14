@@ -18,7 +18,7 @@ export function defaultFavoriteIds() {
 // 一次性迁移：给已有收藏存档的老用户补上新 defaultFav 工具（保留其余手工调整）
 const MIGRATIONS = [
   { key: 'pdftoolkit.favorites.mig-md2pdf', tool: 'md2pdf' },
-  { key: 'pdftoolkit.favorites.mig-pdf2pptimg', tool: 'pdf2pptimg' },
+  // mig-pdf2pptimg 已随 pdf2pptimg 并入「格式转换」移除；convert 由 mig-util10 负责补收藏
   { key: 'pdftoolkit.favorites.mig-crop', tool: 'crop' },
   { key: 'pdftoolkit.favorites.mig-util1', tool: 'qrcode-scan' },
   { key: 'pdftoolkit.favorites.mig-util2', tool: 'hash-calc' },
@@ -27,6 +27,13 @@ const MIGRATIONS = [
   { key: 'pdftoolkit.favorites.mig-util5', tool: 'filebed' },
   { key: 'pdftoolkit.favorites.mig-imgbed', tool: 'image-bed' },
   { key: 'pdftoolkit.favorites.mig-txtbed', tool: 'textbed' },
+  // 实用工具整组默认收藏（置顶 + 完整显示）
+  { key: 'pdftoolkit.favorites.mig-util6', tool: 'qrcode' },
+  { key: 'pdftoolkit.favorites.mig-util7', tool: 'clipboard-files' },
+  { key: 'pdftoolkit.favorites.mig-util8', tool: 'font-unembed' },
+  { key: 'pdftoolkit.favorites.mig-util9', tool: 'invoice' },
+  // 万能格式转换（吸收原 20 个转换工具）补进首页
+  { key: 'pdftoolkit.favorites.mig-util10', tool: 'convert' },
 ];
 
 function loadStoredIds() {

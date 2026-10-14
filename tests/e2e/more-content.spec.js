@@ -1,5 +1,6 @@
-// 「更多」分组 安全/内容/导出 类工具 e2e（pagenumbers/sign/redact/formfill/formcreate/
-// flatten/rasterize/repair/viewer/search + 8 个导出 + pdf2tiff + pdf2svg）
+// 「更多」分组 安全/内容 类工具 e2e（pagenumbers/sign/redact/formfill/formcreate/
+// flatten/rasterize/repair/viewer/search）——原导出族/pdf2tiff/pdf2svg/pdf2pptimg
+// 已并入 convert.spec.js（万能格式转换）
 // 链路要求：真实点击导航、真实 filechooser 上传、真实下载捕获（禁止 DOM 注入伪造）。
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
@@ -225,69 +226,4 @@ test.describe('more · viewer / search', () => {
   });
 });
 
-test.describe('more · 导出族（文本级转换）', () => {
-  const cases = [
-    ['pdf2word', 'mc-word.docx'],
-    ['pdf2ppt', 'mc-ppt.pptx'],
-    ['pdf2excel', 'mc-excel.xlsx'],
-    ['pdf2html', 'mc-html.html'],
-    ['pdf2md', 'mc-md.md'],
-    ['pdf2rtf', 'mc-rtf.rtf'],
-    ['pdf2epub', 'mc-epub.epub'],
-  ];
-
-  for (const [toolId, saveName] of cases) {
-    test(`${toolId}：multi3 → 下载 ${saveName}`, async ({ page }) => {
-      test.setTimeout(120_000);
-      await openTool(page, toolId);
-      await upload(page, ['multi3.pdf'], false);
-      await expect(page.getByRole('button', { name: '开始转换' })).toBeEnabled();
-      await page.getByRole('button', { name: '开始转换' }).click();
-      const p = await downloadWhenReady(page, saveName);
-      expect(fs.statSync(p).size).toBeGreaterThan(0);
-    });
-  }
-
-  test('pdf2odf：默认 ODT → 下载', async ({ page }) => {
-    test.setTimeout(120_000);
-    await openTool(page, 'pdf2odf');
-    await upload(page, ['multi3.pdf'], false);
-    await expect(page.getByRole('button', { name: '开始转换' })).toBeEnabled();
-    await page.getByRole('button', { name: '开始转换' }).click();
-    const p = await downloadWhenReady(page, 'mc-odt.odt');
-    expect(fs.statSync(p).size).toBeGreaterThan(0);
-  });
-
-  test('pdf2tiff：150 DPI → 下载多页 TIFF', async ({ page }) => {
-    test.setTimeout(120_000);
-    await openTool(page, 'pdf2tiff');
-    await upload(page, ['multi3.pdf'], false);
-    await expect(page.getByRole('button', { name: '开始转换' })).toBeEnabled();
-    await page.getByRole('button', { name: '开始转换' }).click();
-    const p = await downloadWhenReady(page, 'mc-tiff.tiff');
-    expect(fs.statSync(p).size).toBeGreaterThan(0);
-  });
-
-  test('pdf2svg：每页一个 SVG → 打包 ZIP 下载', async ({ page }) => {
-    test.setTimeout(120_000);
-    await openTool(page, 'pdf2svg');
-    await upload(page, ['multi3.pdf'], false);
-    await expect(page.getByRole('button', { name: '开始转换' })).toBeEnabled();
-    await page.getByRole('button', { name: '开始转换' }).click();
-    await page.getByRole('button', { name: '打包下载 ZIP' }).waitFor({ timeout: 90_000 });
-    const p = await saveDownload(page, '打包下载 ZIP', 'mc-svg.zip');
-    expect(fs.statSync(p).size).toBeGreaterThan(0);
-  });
-});
-
-test.describe('more · PDF 转图片型 PPT（默认收藏）', () => {
-  test('pdf2pptimg：multi3 默认参数 → 下载 mc-pptimg.pptx（每页一帧整页图）', async ({ page }) => {
-    test.setTimeout(120_000);
-    await openTool(page, 'pdf2pptimg');
-    await upload(page, ['multi3.pdf'], false);
-    await expect(page.getByRole('button', { name: '开始转换' })).toBeEnabled({ timeout: 15_000 });
-    await page.getByRole('button', { name: '开始转换' }).click();
-    const p = await downloadWhenReady(page, 'mc-pptimg.pptx');
-    expect(fs.statSync(p).size).toBeGreaterThan(0);
-  });
-});
+// 导出族（pdf2word/ppt/excel/html/md/rtf/epub/odf/tiff/svg/pptimg）链路见 convert.spec.js

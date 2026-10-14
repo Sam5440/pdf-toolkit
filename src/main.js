@@ -435,7 +435,9 @@ function appendMoreSections(host) {
         host.appendChild(div);
       }
     }
-    appendSection(host, g.name, items, g.hiddenOnHome ? `${items.length} 个工具 · 默认不在首页` : `${items.length} 个工具`);
+    // 注释区分：整组 defaultFav 的分组（实用工具）已默认收藏在首页，其余扩展分组维持原提示
+    const allFav = items.every((t) => t.defaultFav);
+    appendSection(host, g.name, items, g.hiddenOnHome ? `${items.length} 个工具 · ${allFav ? '已整组默认收藏' : '默认不在首页'}` : `${items.length} 个工具`);
     shown += items.length;
   }
   return shown;

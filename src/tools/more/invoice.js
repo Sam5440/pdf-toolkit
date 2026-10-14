@@ -13,6 +13,7 @@ registerTool({
   desc: '填写发票信息生成 PDF 单据',
   accepts: 'pdf',
   multiple: false,
+  defaultFav: true,
   render(container) {
     const state = { rows: [] };
 

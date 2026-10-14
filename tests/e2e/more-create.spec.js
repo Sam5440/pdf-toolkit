@@ -1,10 +1,10 @@
-// 「更多 / 创建 PDF」簇 e2e（subagent：more-create）
+// 「更多 / 创建 PDF」簇 e2e（subagent：more-create）——格式转换链路已并入 convert.spec.js
 // 成功链路全部走真实上传（filechooser）+ 真实下载捕获；失败链路断言错误提示。
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import { ensureFixtures, openTool, upload, saveDownload, ARTIFACTS } from './helpers.js';
 
-test.describe('更多 · 创建 PDF / 转换 / 小工具', () => {
+test.describe('更多 · 创建 PDF / 小工具', () => {
   test.beforeEach(() => ensureFixtures());
 
   // ---- 生成 PDF（textarea 撰写） ----
@@ -45,68 +45,6 @@ test.describe('更多 · 创建 PDF / 转换 / 小工具', () => {
     await expect(page.getByText('处理完成')).toBeVisible({ timeout: 60_000 });
     const p = await saveDownload(page, '下载', 'md2pdf-out.pdf');
     expect(fs.statSync(p).size).toBeGreaterThan(500);
-  });
-
-  test('rtf2pdf：上传 rtf → 下载 PDF', async ({ page }) => {
-    await openTool(page, 'rtf2pdf');
-    await upload(page, ['sample.rtf'], false);
-    await page.getByRole('button', { name: '开始转换' }).click();
-    await expect(page.getByText('处理完成')).toBeVisible({ timeout: 60_000 });
-    await saveDownload(page, '下载', 'rtf2pdf-out.pdf');
-  });
-
-  test('epub2pdf：上传 epub（两章节自动分页）→ 下载 PDF', async ({ page }) => {
-    await openTool(page, 'epub2pdf');
-    await upload(page, ['sample.epub'], false);
-    await page.getByRole('button', { name: '开始转换' }).click();
-    await expect(page.getByText('处理完成')).toBeVisible({ timeout: 60_000 });
-    const p = await saveDownload(page, '下载', 'epub2pdf-out.pdf');
-    expect(fs.statSync(p).size).toBeGreaterThan(500);
-  });
-
-  test('odf2pdf：上传 odt → 下载 PDF', async ({ page }) => {
-    await openTool(page, 'odf2pdf');
-    await upload(page, ['sample.odt'], false);
-    await page.getByRole('button', { name: '开始转换' }).click();
-    await expect(page.getByText('处理完成')).toBeVisible({ timeout: 60_000 });
-    const p = await saveDownload(page, '下载', 'odf2pdf-out.pdf');
-    expect(fs.statSync(p).size).toBeGreaterThan(500);
-  });
-
-  test('excelpdf：上传 xlsx → 下载 PDF', async ({ page }) => {
-    await openTool(page, 'excelpdf');
-    await upload(page, ['sample.xlsx'], false);
-    await page.getByRole('button', { name: '开始转换' }).click();
-    await expect(page.getByText('处理完成')).toBeVisible({ timeout: 60_000 });
-    const p = await saveDownload(page, '下载', 'excelpdf-out.pdf');
-    expect(fs.statSync(p).size).toBeGreaterThan(500);
-  });
-
-  // ---- 图像类转 PDF ----
-  test('svgpdf：上传 svg → 光栅化 → 下载 PDF', async ({ page }) => {
-    await openTool(page, 'svgpdf');
-    await upload(page, ['diagram.svg']);
-    await page.getByRole('button', { name: '开始转换' }).click();
-    await expect(page.getByText('处理完成')).toBeVisible({ timeout: 60_000 });
-    const p = await saveDownload(page, '下载', 'svgpdf-out.pdf');
-    expect(fs.statSync(p).size).toBeGreaterThan(500);
-  });
-
-  test('tiffpdf：上传两页 tiff → 下载 2 页 PDF', async ({ page }) => {
-    await openTool(page, 'tiffpdf');
-    await upload(page, ['multi2.tiff'], false);
-    await page.getByRole('button', { name: '开始转换' }).click();
-    await expect(page.getByText('处理完成')).toBeVisible({ timeout: 60_000 });
-    const p = await saveDownload(page, '下载', 'tiffpdf-out.pdf');
-    expect(fs.statSync(p).size).toBeGreaterThan(500);
-  });
-
-  test('heicpdf：假 heic → 明确不支持提示', async ({ page }) => {
-    await openTool(page, 'heicpdf');
-    await upload(page, ['fake.heic']);
-    await page.getByRole('button', { name: '开始转换' }).click();
-    await expect(page.locator('.alert-error', { hasText: '不支持 HEIC 解码' })).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator('.result-artifact')).toHaveCount(0);
   });
 
   // ---- 网页转 PDF（上传 HTML → 一键出 HTML 文件 + PDF） ----
@@ -245,32 +183,4 @@ test.describe('更多 · 创建 PDF / 转换 / 小工具', () => {
     expect(fs.statSync(p).size).toBeGreaterThan(500);
   });
 
-  // ---- WebP 格式转换 ----
-  test('webpconvert：webp → jpg 下载；尺寸保持', async ({ page }) => {
-    await openTool(page, 'webpconvert');
-    await upload(page, ['photo.webp']);
-    await page.getByLabel('目标格式').selectOption('jpeg');
-    await page.getByRole('button', { name: '开始转换' }).click();
-    await expect(page.getByText('处理完成')).toBeVisible({ timeout: 60_000 });
-    const p = await saveDownload(page, '下载', 'webpconvert-out.jpg');
-    expect(fs.statSync(p).size).toBeGreaterThan(200);
-  });
-
-  test('webpconvert：webp → png 下载', async ({ page }) => {
-    await openTool(page, 'webpconvert');
-    await upload(page, ['photo.webp']);
-    await page.getByLabel('目标格式').selectOption('png');
-    await page.getByRole('button', { name: '开始转换' }).click();
-    await expect(page.getByText('处理完成')).toBeVisible({ timeout: 60_000 });
-    await saveDownload(page, '下载', 'webpconvert-out.png');
-  });
-
-  // ---- HEIC 格式转换失败链路 ----
-  test('heicconvert：假 heic → 明确不支持提示', async ({ page }) => {
-    await openTool(page, 'heicconvert');
-    await upload(page, ['fake.heic']);
-    await page.getByRole('button', { name: '开始转换' }).click();
-    await expect(page.locator('.alert-error', { hasText: '不支持 HEIC 解码' })).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator('.result-artifact')).toHaveCount(0);
-  });
 });
