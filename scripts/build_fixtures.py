@@ -923,6 +923,47 @@ def wide_table_md_bytes():
     return "\n".join(lines).encode("utf-8")
 
 
+# ---------------------------------------------------------------------------
+# 数学公式 LaTeX 括号定界符夹具（md2pdf 公式修复回归）：\(…\) 行内、
+# \[…\] 独立块、列表项续行上的跨行 \[ 块。历史 bug：括号定界符不被
+# KaTeX 识别、跨行 \[ 块把列表拆碎、预览链把 \( 退化为普通括号。
+# ---------------------------------------------------------------------------
+
+def math_brackets_md_bytes():
+    """算法题面风格：\(n\) 行内 + 多行 \[ \sum… \] 块级 + 列表项续行公式"""
+    text = r"""# 动态规划题面
+
+给定一个长度为 \(n\) 的序列，其中 \(1 \le n \le 10^5\)，
+求最大子段和。
+
+## 转移方程
+
+\[ 
+f_i = \max_{1 \le j < i} \left\{ f_j + \sum_{k=j+1}^{i} (-1)^{k-j} a_k \right\}
+\]
+
+边界条件为 \(f_0 = 0\)，答案即 \(\max_{1 \le i \le n} f_i\)。
+
+## 分情况讨论
+
+- 若 \(m>0\)，读数为
+
+  \[
+  \sum_{i=1}^{m}(-1)^{i-1}b_i = b_1 - b_2 + b_3 - \cdots + (-1)^{m-1}b_m
+  \]
+
+- 若 \(m=0\)，则答案为 \(0\)，直接输出。
+- 否则输出错误提示 `ERR`。
+
+## 复杂度
+
+时间复杂度 \(\mathcal{O}(n^2)\)，空间复杂度 \(\mathcal{O}(n)\)。
+
+> 注意：负数下标 \(-1\) 与希腊字母 \(\alpha\) 需要正常渲染。
+"""
+    return text.encode("utf-8")
+
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     rich_data = rich_md_bytes()
@@ -931,3 +972,6 @@ if __name__ == "__main__":
     wide_data = wide_table_md_bytes()
     (OUT / "wide-table.md").write_bytes(wide_data)
     print(f"wide-table.md: {len(wide_data)} bytes")
+    math_data = math_brackets_md_bytes()
+    (OUT / "math-brackets.md").write_bytes(math_data)
+    print(f"math-brackets.md: {len(math_data)} bytes")

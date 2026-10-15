@@ -33,7 +33,7 @@ npx vite build                      # 构建 → dist/（改完代码必须跑�
 python3 scripts/serve.py dist 8137  # 本地静态服务（用户的浏览器入口就是 8137）
 npx vitest run                      # 单元测试（node 环境，无 DOM）
 npx playwright test                 # e2e（webServer 自带 build+serve 8137，reuseExistingServer）
-python3 -m pytest tests/verify tests/legacy -q   # Python 独立校验（112 条）
+python3 -m pytest tests/verify tests/legacy -q   # Python 独立校验（133 条）
 python3 scripts/build_fixtures.py   # 生成 e2e 夹具（tests/fixtures/out/）
 node scripts/fetch-engines.mjs      # 重建 public/engines/（pandoc 58MB + typst 28MB，不进 git）
 node scripts/app-screenshots.mjs    # 重拍 README 截图（docs/screenshots/）
@@ -176,6 +176,6 @@ src/tools/          15 核心工具 + registry.js；tools/more/ 39 扩展工具 
 
 ## 测试要求（完成的定义）
 
-改动合并前三套件全绿：`npx vitest run`（353）+ `npx playwright test`（243）+
-`python3 -m pytest tests/verify tests/legacy -q`（125）。新功能随代码补测试：
+改动合并前三套件全绿：`npx vitest run`（391）+ `npx playwright test`（267）+
+`python3 -m pytest tests/verify tests/legacy -q`（133）。新功能随代码补测试：
 纯逻辑 → vitest；用户链路 → e2e；产物正确性 → pytest verify。修 bug 先写红测试再修。

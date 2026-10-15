@@ -80,13 +80,15 @@ Markdown 转 PDF、裁剪 PDF、万能格式转换和生成二维码等 14 个�
 | 创建与转换 | 生成 PDF · 文本/Markdown 转 PDF · 网页转 PDF · 扫描件转 PDF · 发票生成 |
 | 实用工具 | **格式转换**（万能互转：PDF 与 Word/PPT/Excel/HTML/Markdown/RTF/EPUB/ODF/图片/TIFF/SVG/HEIC/WebP，上传自动识别源格式、目标随源联动；含 PDF 转图片/多页 TIFF/SVG、图片型 PPT、WebP/HEIC 转 JPG/PNG、RTF/EPUB/ODF/Excel/SVG/TIFF/HEIC 转 PDF 等原 20 个「xx 转 xx」工具全部能力）· 识别二维码（本地解码）· 哈希计算（MD5/SHA-1/SHA-256/SHA-512）· 文本加解密（AES/DES/3DES/RC4/Base64/URL）· 图片文字识别（OCR）· 文件床（上传生成分享链接：内置可直传自动取链的 onlyfiles/tmpfiles，yohuo 稳定直链需按 docs/filebed-proxy.md 自部署 Worker 中转，支持自定义端点）· 图床（上传图片一键生成 URL/Markdown/HTML/BBCode 外链：GitHub 仓库稳定直链可嵌入，token 仅存本页内存；上传记录本地永久保存，支持失效检测与一键重传）· 文本床（文本/代码一键生成分享链接，6 个免费服务：rentry 永久可编辑 / dpaste / paste.gg / GitHub Gist / 文件床文本快传；编辑码存本机，记录永久保存可检测失效与重传）· 文件剪贴板（任意文件一键复制到系统剪贴板、从剪贴板粘贴/读取文件：图片转 PNG 全平台通用，其它文件走 Chromium 自定义格式可跨窗口互贴，全程本地）· 移除字体嵌入限制（TTF/OTF/WOFF 的 fsType→0 解锁嵌入，可选改名版与原字体并存，zip 内 GBK 文件名自动修复，文件名/后缀可自定义） |
 
-> **Markdown 转 PDF/Word（双栏工作台 + 多引擎，默认收藏）**：左编辑器 + 右双模式
+> **Markdown 转 PDF/Word/图片（双栏工作台 + 多引擎，默认收藏）**：左编辑器 + 右双模式
 > 预览（「即时」HTML 排版预览 /「PDF 版式」页面画布，滚动同步、全屏、加载示例），
 > 上传的 .md 载入编辑器可继续修改，内容与参数自动暂存本机（刷新不丢）。渲染支持
-> KaTeX 数学公式（`$…$` / `$$…$$`）、Mermaid（```mermaid）、思维导图（```mindmap）、
+> KaTeX 数学公式（`$…$` / `$$…$$` / `\(…\)` / `\[…\]`，行内/跨行块级定界符均可）、
+> Mermaid（```mermaid）、思维导图（```mindmap）、
 > GFM 表格/任务列表/脚注、代码块语法高亮（highlight.js，25 种常用语言，GitHub 色板，
 > PDF/Word/预览三端一致），全部离线渲染，无需联网。表格上下留白对齐 GitHub 规范
-> （margin-bottom 16px≈12pt 视觉白隙）。
+> （margin-bottom 16px≈12pt 视觉白隙）。输出格式可选「图片」：逐页 PNG/JPEG
+>（96–300 DPI）或整篇拼接长图，公式/表格所见即所得。
 >
 > **格式转换（万能互转，默认收藏）**：上传自动识别源格式（可手动改），目标列表随源
 > 联动，参数按「源>目标」组合切换——合并原 20 个「xx 转 xx」扩展工具的全部能力：
@@ -114,13 +116,13 @@ Markdown 转 PDF、裁剪 PDF、万能格式转换和生成二维码等 14 个�
 
 ### 三套图标方案
 
-界面图标默认使用 **75 个**按统一规范手工绘制的单色线描 SVG（`src/assets/icons/`，
+界面图标默认使用 **78 个**按统一规范手工绘制的单色线描 SVG（`src/assets/icons/`，
 viewBox 48、2.5 线宽、currentColor 随主题）。设置页提供「图标方案」切换，三套语义一一对应：
 
 | 方案 | 说明 |
 |---|---|
 | **手绘线描 SVG**（默认） | 单色线描，currentColor 随明暗主题 |
-| **多彩手绘 SVG** | 75 个同构图多彩版本（固定 10 色调色板、微倾手绘技法） |
+| **多彩手绘 SVG** | 78 个同构图多彩版本（固定 10 色调色板、微倾手绘技法） |
 | **原版 emoji** | 系统 emoji 字符 |
 
 规范与「新功能必须三套齐备」的硬性细则见 [docs/ICON-GUIDELINES.md](docs/ICON-GUIDELINES.md)。
@@ -232,7 +234,7 @@ Caddy 更简单：静态文件服务默认带正确 MIME，直接 `pdftool.examp
                                tray.js（暂存区）/ input.js / icons.js（三套图标装载器）等
     tools/                     15 个核心工具控制器 + registry 注册表
     tools/more/                39 个扩展工具 + common.js / convert-core.js 公共件
-    assets/icons/              75 个手绘单色 SVG（构建期内联；icons-color/ 为多彩版）
+    assets/icons/              78 个手绘单色 SVG（构建期内联；icons-color/ 为多彩版）
   public/engines/              重型 WASM 引擎（不进 git，fetch-engines.mjs 重建）
   public/fonts/                中文字体子集（水印/编辑/Typst 用）
   public/tessdata/             Tesseract 语言包（本地分发，处理不联网）

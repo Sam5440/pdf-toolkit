@@ -40,6 +40,7 @@ const FONT_OPTS = [
 const FORMAT_OPTS = [
   { value: 'pdf', label: 'PDF 文档' },
   { value: 'docx', label: 'Word 文档（.docx）' },
+  { value: 'png', label: '图片（PNG / JPEG）' },
 ];
 const ENGINE_OPTS = {
   pdf: [
@@ -51,6 +52,9 @@ const ENGINE_OPTS = {
     { value: 'builtin', label: '内置轻量引擎（毫秒级 · 版式对齐内置 PDF）' },
     { value: 'pandoc', label: 'Pandoc 高保真引擎（WASM · 首次加载约 58MB）' },
   ],
+  png: [
+    { value: 'builtin', label: '内置渲染引擎（排版后逐页栅格化）' },
+  ],
 };
 const ENGINE_HINTS = {
   'pdf/builtin': '自研排版管线：嵌入 Noto Sans SC 子集，正文可选中/搜索/复制，公式与图形栅格化混排',
@@ -58,6 +62,7 @@ const ENGINE_HINTS = {
   'pdf/print': '渲染样式化 HTML 后调起浏览器打印（与 markdowntoword 同款 Chrome 打印排版），在打印对话框选「另存为 PDF」',
   'docx/builtin': '直构 OOXML（真 Word 结构，非 HTML 壳）：标题大纲/表格跨页表头/代码底纹，图形与公式栅格化嵌入',
   'docx/pandoc': 'pandoc docx writer：脚注/任务列表/完整引用样式，保真度最高；首次需加载 58MB 引擎',
+  'png/builtin': '先按内置 PDF 引擎排版，再逐页栅格化为图片：每页一张或合并长图，公式/图形一同渲染',
 };
 
 const EXAMPLE_MD = [
@@ -381,6 +386,28 @@ registerTool({
     refreshFamilyOpts();
     const sizeSel = select(FONT_OPTS, '11');
     body.appendChild(field('正文字号', sizeSel));
+    // 图片输出参数（仅格式=图片时显示）：DPI / 图片格式 / 每页一张或合并长图
+    const imgFields = document.createElement('div');
+    const dpiSel = select([
+      { value: '96', label: '96 DPI（屏幕阅读）' },
+      { value: '150', label: '150 DPI（均衡）' },
+      { value: '200', label: '200 DPI（高清）' },
+      { value: '300', label: '300 DPI（打印级）' },
+    ], '150');
+    const imgFmtSel = select([
+      { value: 'png', label: 'PNG（无损）' },
+      { value: 'jpeg', label: 'JPEG（体积小）' },
+    ], 'png');
+    const imgModeSel = select([
+      { value: 'pages', label: '每页一张（逐页输出）' },
+      { value: 'long', label: '合并为一张长图' },
+    ], 'pages');
+    imgFields.append(
+      field('图片 DPI', dpiSel),
+      field('图片格式', imgFmtSel),
+      field('输出方式', imgModeSel),
+    );
+    body.appendChild(imgFields);
     const richCb = checkbox('渲染数学公式 / Mermaid 图形 / 思维导图', true);
     richCb._input.setAttribute('data-md-rich', '');
     richCb.style.marginTop = '10px';
@@ -405,6 +432,7 @@ registerTool({
     const richVisible = () => {
       const show = engineSel.value === 'builtin';
       richCb.style.display = show ? '' : 'none';
+      imgFields.style.display = formatSel.value === 'png' ? '' : 'none';
       // WASM 引擎全特性直转，富渲染勾选仅影响内置引擎
       familyField.style.display = formatSel.value === 'pdf' && engineSel.value === 'typst' ? '' : 'none';
       if (formatSel.value === 'pdf' && engineSel.value === 'typst') refreshFamilyOpts();
@@ -440,6 +468,7 @@ registerTool({
           v: 2, ts: Date.now(), name: state.name, text: ta.value,
           format: formatSel.value, engine: engineSel.value,
           paper: paperSel.value, fontSize: sizeSel.value,
+          dpi: dpiSel.value, imgFmt: imgFmtSel.value, imgMode: imgModeSel.value,
           rich: richCb._input.checked, auto: autoCb._input.checked, sync: syncCb._input.checked,
           pvMode: previewMode,
         };
@@ -453,10 +482,13 @@ registerTool({
       if (!d) return false;
       ta.value = typeof d.text === 'string' ? d.text : '';
       state.name = d.name || '未命名.md';
-      if (d.format === 'docx' || d.format === 'pdf') formatSel.value = d.format;
+      if (d.format === 'docx' || d.format === 'pdf' || d.format === 'png') formatSel.value = d.format;
       rebuildEngines(d.engine);
       if (d.paper) paperSel.value = d.paper;
       if (d.fontSize) sizeSel.value = d.fontSize;
+      if (d.dpi) dpiSel.value = d.dpi;
+      if (d.imgFmt) imgFmtSel.value = d.imgFmt;
+      if (d.imgMode) imgModeSel.value = d.imgMode;
       richCb._input.checked = d.rich !== false;
       autoCb._input.checked = d.auto !== false;
       syncCb._input.checked = d.sync !== false;
@@ -464,8 +496,8 @@ registerTool({
       return { pvMode: d.pvMode };
     };
 
-    // ---- 管线：内置 PDF（编辑器文本 → PDF 产物） ----
-    async function buildPdf(text, setP) {
+    // ---- 管线：内置 PDF（编辑器文本 → PDF 产物）；tray=false 供「转图片」等中间步骤复用 ----
+    async function buildPdf(text, setP, { tray = true } = {}) {
       const rich = richCb._input.checked;
       const fontSize = Number(sizeSel.value) || 11;
       const baseName = state.name.replace(/\.(md|markdown)$/i, '') || '文档';
@@ -493,6 +525,7 @@ registerTool({
         fontSize,
         title: docTitle,
       }, {
+        tray,
         onProgress: (p) => setP(rich ? 30 + (p.done / p.total) * 70 : 20 + (p.done / p.total) * 80, p.stage),
       }, new Map());
       return { res, warnings, richCount, rich };
@@ -572,6 +605,39 @@ registerTool({
       pvStatus.textContent = `共 ${pages || n} 页 · ${fmtTime(Date.now())}`;
     }
 
+    // ---- 长图拼接：逐页图片纵向合并（白底、页间留白；超出画布上限给可操作报错） ----
+    async function stitchPagesToLongImage(pageArts, name) {
+      const urls = pageArts.map((a) => URL.createObjectURL(new Blob([a.bytes], { type: a.mime || 'image/png' })));
+      try {
+        const imgs = [];
+        for (const u of urls) {
+          const img = new Image();
+          img.src = u;
+          await img.decode();
+          imgs.push(img);
+        }
+        const gap = 14;
+        const w = Math.max(...imgs.map((i) => i.naturalWidth));
+        const h = imgs.reduce((s, i) => s + i.naturalHeight, 0) + gap * (imgs.length - 1);
+        if (h > 60000 || w * h > 512e6) throw new Error('页数过多，长图超出画布上限；请降低 DPI 或改用「每页一张」');
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        let y = 0;
+        for (const img of imgs) {
+          ctx.drawImage(img, Math.round((w - img.naturalWidth) / 2), y);
+          y += img.naturalHeight + gap;
+        }
+        const blob = await new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('canvas.toBlob 失败'))), 'image/png'));
+        return { name, mime: 'image/png', bytes: new Uint8Array(await blob.arrayBuffer()) };
+      } finally {
+        urls.forEach((u) => URL.revokeObjectURL(u));
+      }
+    }
+
     // ---- 手动转换（进度 + 结果卡 + 同步预览） ----
     const doConvert = runWithProgress(resultBox, async (setP) => {
       const text = ta.value;
@@ -621,6 +687,42 @@ registerTool({
         setPreviewMode('html');
         schedulePreview(50);
         return { docx: true };
+      }
+
+      if (fmt === 'png') {
+        // 内置引擎先排版成 PDF（中间产物不入架），再逐页栅格化为图片
+        const { res, warnings } = await buildPdf(text, setP, { tray: false });
+        const dpi = Math.min(300, Math.max(72, Number(dpiSel.value) || 150));
+        const imgFmt = imgFmtSel.value === 'jpeg' ? 'jpeg' : 'png';
+        const longMode = imgModeSel.value === 'long';
+        setP(80, '栅格化为图片…');
+        const pdfBytes = res.artifacts[0].bytes;
+        const pdfFile = new File([pdfBytes], `${baseName}.pdf`, { type: 'application/pdf' });
+        const pseudo = { id: 'md2img_src', name: pdfFile.name, size: pdfFile.size, file: pdfFile };
+        const r2 = await run('pdf.toImages', {
+          docId: pseudo.id, pages: 'all', dpi, format: imgFmt, quality: 0.92, bg: '#ffffff',
+        }, { tray: false }, new Map([[pseudo.id, pseudo]]));
+        const token = paramsToken({ dpi, fmt: imgFmt, mode: longMode ? 'long' : 'pages' });
+        let arts = r2.artifacts;
+        if (longMode) {
+          arts = [await stitchPagesToLongImage(
+            r2.artifacts,
+            `${buildOutputName({ name: baseName, op: 'Markdown转图片', params: token })}.png`,
+          )];
+        }
+        addResultArtifacts(arts); // 中间 PDF 不入架，最终图片入架对齐其他分支
+        resultBox.appendChild(resultCard({
+          arts,
+          summary: longMode
+            ? { 长图: `${dpi} DPI`, 页数: res.summary.pages, 格式: imgFmt.toUpperCase() }
+            : { 页数: r2.summary.pages, DPI: dpi, 格式: imgFmt.toUpperCase() },
+          toolId: 'md2pdf', toolName: 'Markdown 转 PDF/Word',
+          docNames: [state.name],
+          options: { format: 'png', engine: 'builtin', dpi, imgFmt, mode: longMode ? 'long' : 'pages', paper: paperSel.value, rich: richCb._input.checked, source: '在线编辑' },
+          warnings,
+        }));
+        await renderLatest(pdfBytes, res.summary.pages);
+        return { pages: res.summary.pages };
       }
 
       // 内置引擎
@@ -735,6 +837,9 @@ registerTool({
     });
     paperSel.addEventListener('change', onParamChange);
     sizeSel.addEventListener('change', onParamChange);
+    dpiSel.addEventListener('change', onParamChange);
+    imgFmtSel.addEventListener('change', onParamChange);
+    imgModeSel.addEventListener('change', onParamChange);
     richCb._input.addEventListener('change', onParamChange);
     autoCb._input.addEventListener('change', onParamChange);
 

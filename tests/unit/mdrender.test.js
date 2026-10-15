@@ -229,3 +229,51 @@ describe('splitEmojiClusters', () => {
     expect(r.filter((c) => !c.emoji).map((c) => c.v)).toEqual(['✓⚠ ', ' ', ' ']);
   });
 });
+
+describe('LaTeX 括号定界符（\\(..\\) 与 \\[..\\]，问题文档「数学公式 md.md」同款）', () => {
+  it('splitInlineMath：\\(a+b\\) 行内', () => {
+    expect(splitInlineMath('长度为 \\(n\\) 的数组')).toEqual([
+      { t: 's', v: '长度为 ' },
+      { t: 'm', tex: 'n' },
+      { t: 's', v: ' 的数组' },
+    ]);
+  });
+
+  it('splitInlineMath：\\[..\\] 独立公式（dd 标记，可跨行）', () => {
+    const segs = splitInlineMath('读数为\n\\[\n\\sum_{i=1}^{m}(-1)^{i-1}b_i\n\\]');
+    expect(segs).toEqual([
+      { t: 's', v: '读数为\n' },
+      { t: 'm', tex: '\n\\sum_{i=1}^{m}(-1)^{i-1}b_i\n', dd: true },
+    ]);
+  });
+
+  it('parseMarkdownRich：跨行 \\[..\\] 独立段落 → display 数学块（stash 跨行分支）', () => {
+    const { blocks, warnings } = parseMarkdownRich('前文\n\n\\[\nkx+b_i y<a_i,\n\\]\n\n后文');
+    expect(warnings).toEqual([]);
+    expect(blocks[1]).toMatchObject({ type: 'img', kind: 'math', display: true });
+    expect(blocks[1].tex).toContain('kx+b_i y<a_i,');
+  });
+
+  it('parseMarkdownRich：列表项内 \\(n\\) 与跨行 \\[..\\] 混排（题面真实排法）', () => {
+    const md = [
+      '- 若 \\(m>0\\)，读数为',
+      '  \\[',
+      '  \\sum_{i=1}^{m}(-1)^{i-1}b_i,',
+      '  \\]',
+      '  即奇数下标之和减偶数下标之和。',
+    ].join('\n');
+    const { blocks } = parseMarkdownRich(md);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].type).toBe('li');
+    const texes = blocks[0].segs.filter((s) => s.t === 'm').map((s) => s.tex);
+    expect(texes).toHaveLength(2);
+    expect(texes[0]).toBe('m>0');
+    expect(texes[1]).toContain('\\sum_{i=1}^{m}(-1)^{i-1}b_i');
+  });
+
+  it('parseMarkdownRich：fenced code 内 \\[..\\] 不当公式', () => {
+    const { blocks } = parseMarkdownRich('```\n\\[x^2\\]\n```');
+    expect(blocks[0].type).toBe('code');
+    expect(blocks[0].text).toContain('\\[x^2\\]');
+  });
+});

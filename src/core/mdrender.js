@@ -87,7 +87,8 @@ function findClosingDollar(s, from) {
 /**
  * 把文本按行内数学定界符切分为混合数组：
  * - 文字段 [{t:'s', v:'文字'}]（相邻合并）
- * - 数学段 [{t:'m', tex:'...'}]，支持 `$...$`（非贪婪、内容非空、`\$` 转义）、`$$...$$` 与 `\(...\)`
+ * - 数学段 [{t:'m', tex:'...'}]，支持 `$...$`（非贪婪、内容非空、`\$` 转义）、`$$...$$`、
+ *   `\(...\)` 与 `\[...\]`（dd 标记 display 定界，可跨行）
  * 孤立 `$`（无配对）保持原文字。负号（`$-1$`）与 CJK 紧邻（`$x^2$系数`）均正确。
  */
 export function splitInlineMath(text) {
@@ -104,6 +105,15 @@ export function splitInlineMath(text) {
       if (end !== -1 && end > i + 2) {
         flush();
         segs.push({ t: 'm', tex: s.slice(i + 2, end) });
+        i = end + 2;
+        continue;
+      }
+    }
+    if (ch === '\\' && s[i + 1] === '[') {
+      const end = s.indexOf('\\]', i + 2);
+      if (end !== -1 && end > i + 2) {
+        flush();
+        segs.push({ t: 'm', tex: s.slice(i + 2, end), dd: true });
         i = end + 2;
         continue;
       }
@@ -150,8 +160,9 @@ function findClosingDollarLine(s, from) {
 }
 
 /**
- * 预提取数学片段（$...$ / $$...$$ / \(...\)，跳过 fenced code），替换为纯字母数字占位符。
+ * 预提取数学片段（$...$ / $$...$$ / \(...\) / \[...\]，跳过 fenced code），替换为纯字母数字占位符。
  * marked 会把 LaTeX 转义（\, \{ \; 等）当 Markdown escape 吞掉反斜杠——先藏起来，展平后再还原。
+ * `\[...\]` 独立公式支持跨行（LaTeX 题面常见排法）；`\(...\)` 仅同行（与预览链同规则）。
  */
 function stashMathSpans(src) {
   const stash = [];
@@ -166,13 +177,26 @@ function stashMathSpans(src) {
   let fenceLen = 0;
   let displayOpen = false;
   let displayBuf = '';
+  let bracketOpen = false;
+  let bracketBuf = '';
   for (const line of lines) {
     const fm = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (bracketOpen) {
+      const end = line.indexOf('\\]');
+      if (end === -1) { bracketBuf += `${line}\n`; continue; }
+      bracketBuf += line.slice(0, end);
+      // 占位符落在收尾行：保留其缩进，列表项续行（缩进）才不会被 marked 拆出列表
+      const indent = line.match(/^\s*/)[0];
+      outLines[outLines.length - 1] += indent + placeholder(`\\[${bracketBuf}\\]`) + line.slice(end + 2);
+      bracketOpen = false;
+      continue;
+    }
     if (displayOpen) {
       const end = line.indexOf('$$');
       if (end === -1) { displayBuf += `${line}\n`; continue; }
       displayBuf += line.slice(0, end);
-      outLines[outLines.length - 1] += placeholder(`$$${displayBuf}$$`) + line.slice(end + 2);
+      const indent = line.match(/^\s*/)[0]; // 同上：保留收尾行缩进
+      outLines[outLines.length - 1] += indent + placeholder(`$$${displayBuf}$$`) + line.slice(end + 2);
       displayOpen = false;
       continue;
     }
@@ -197,6 +221,14 @@ function stashMathSpans(src) {
       if (ch === '\\' && line[i + 1] === '(') {
         const end = line.indexOf('\\)', i + 2);
         if (end !== -1 && end > i + 2) { res += placeholder(line.slice(i, end + 2)); i = end + 2; continue; }
+      }
+      if (ch === '\\' && line[i + 1] === '[') {
+        const end = line.indexOf('\\]', i + 2);
+        if (end !== -1 && end > i + 2) { res += placeholder(line.slice(i, end + 2)); i = end + 2; continue; }
+        bracketOpen = true; // 同行无闭合 → 跨行 \[...\] display 数学
+        bracketBuf = line.slice(i + 2);
+        brokeDisplay = true;
+        break;
       }
       if (ch === '$' && line[i + 1] === '$') {
         const end = line.indexOf('$$', i + 2);

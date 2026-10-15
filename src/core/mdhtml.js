@@ -50,9 +50,58 @@ const renderer = {
 
 md2html.use({ renderer });
 
+/** LaTeX 括号定界符 → KaTeX 美元定界符（预览链专用；marked-katex 只认 $/$$）。
+ *  同行 `\(...\)` → `$...$`、`\[...\]` → `$$...$$`；跨行 `\[...\]` 在收尾行收拢为单个
+ *  `$$...$$`（LaTeX 里换行等价空白；起始行的前缀文字与收尾行缩进都保留，列表续行不裂）。
+ *  跳过 fenced code。纯字符串函数（vitest node 可测）；PDF 链同款能力在 mdrender.stashMathSpans。 */
+export function normalizeMathDelims(src) {
+  const lines = String(src ?? '').split('\n');
+  const out = [];
+  let inFence = false;
+  let fenceChar = '';
+  let fenceLen = 0;
+  let bracketOpen = false;
+  let buf = '';
+  let openPrefix = '';
+  for (const line of lines) {
+    const fm = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (bracketOpen) {
+      const end = line.indexOf('\\]');
+      if (end === -1) { buf += `${line}\n`; continue; }
+      buf += line.slice(0, end);
+      // 缩进取起始行前缀（列表续行的结构标记）；公式内容首尾空白无意义，顺手收敛
+      out.push(`${openPrefix}$$${buf.replace(/\s*\n\s*/g, ' ').trim()}$$${line.slice(end + 2)}`);
+      bracketOpen = false;
+      continue;
+    }
+    if (inFence) {
+      out.push(line);
+      if (fm && fm[1][0] === fenceChar && fm[1].length >= fenceLen) inFence = false;
+      continue;
+    }
+    if (fm) {
+      inFence = true;
+      fenceChar = fm[1][0];
+      fenceLen = fm[1].length;
+      out.push(line);
+      continue;
+    }
+    const res = line
+      .replace(/\\\((.+?)\\\)/g, (_, t) => `$${t}$`)
+      .replace(/\\\[(.+?)\\\]/g, (_, t) => `$$${t}$$`);
+    const open = res.indexOf('\\[');
+    if (open === -1) { out.push(res); continue; }
+    bracketOpen = true; // 同行无闭合 → 跨行 \[：起始行先缓存前缀，收尾行统一收拢输出
+    openPrefix = res.slice(0, open);
+    buf = res.slice(open + 2);
+  }
+  if (bracketOpen && buf.trim()) out.push(`${openPrefix}$$${buf.replace(/\s*\n\s*/g, ' ').trim()}$$`); // 未闭合兜底
+  return out.join('\n');
+}
+
 /** Markdown 文本 → HTML 字符串（同步；mermaid/mindmap/math 为占位，需 decorate 预览容器） */
 export function mdToHtmlSync(text) {
-  return md2html.parse(String(text ?? ''));
+  return md2html.parse(normalizeMathDelims(String(text ?? '')));
 }
 
 let mermaidReady = null;
