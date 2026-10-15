@@ -8,6 +8,7 @@ import { progressCard, warningsBox, toast, field, textInput, button } from '../c
 import { fmtBytes } from '../core/format.js';
 import { recordTaskOrButton, recordNote, capturePageForm } from '../core/tasklog.js';
 import { downloadArtifact } from '../core/download.js';
+import { copyArtifactButton } from '../core/clipboard-file.js';
 
 const IMG_EXT = /\.(jpe?g|png|webp)$/i;
 const EXT_MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
@@ -88,6 +89,7 @@ registerTool({
           <div class="kv">${iconSvg('success')} 合并完成：<b>${res.summary.pages}</b> 页 · ${fmtBytes(art.bytes.byteLength)} · 用时 ${Math.round((Date.now() - t0) / 100) / 10}s</div>`;
         const actions = document.createElement('div');
         actions.style.cssText = 'display:flex;gap:8px;margin-top:10px';
+        actions.appendChild(copyArtifactButton(art, { cls: 'btn-outline' }));
         actions.appendChild(button('下载合并结果', 'btn-primary', () => downloadArtifact(art)));
         const recBtn = await recordTaskOrButton({
           tool: 'merge', toolName: '合并 PDF',

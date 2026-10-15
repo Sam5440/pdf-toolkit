@@ -9,6 +9,7 @@ import { progressCard, toast, button, field, textInput, numberInput, select } fr
 import { fmtBytes, todayStr, nowTimeStr } from '../core/format.js';
 import { recordTaskOrButton, recordNote, capturePageForm } from '../core/tasklog.js';
 import { downloadArtifact } from '../core/download.js';
+import { copyArtifactButton } from '../core/clipboard-file.js';
 import { addResultArtifacts } from '../core/tray.js';
 
 registerTool({
@@ -172,6 +173,7 @@ registerTool({
         nameRow.textContent = art.name;
         const actions = document.createElement('div');
         actions.style.cssText = 'display:flex;gap:8px;margin-top:10px;flex-wrap:wrap';
+        const cp = copyArtifactButton(art, { cls: 'btn-outline' });
         const dl = button('下载水印 PDF', 'btn-primary', () => downloadArtifact(art));
         const recBtn = await recordTaskOrButton({
           tool: 'watermark', toolName: '添加水印',
@@ -181,8 +183,8 @@ registerTool({
           outputs: [{ name: art.name, mime: art.mime, size: art.bytes.byteLength, blob: new Blob([art.bytes], { type: art.mime }) }],
           form: capturePageForm(),
         });
-        if (recBtn) actions.append(dl, recBtn);
-        else actions.append(dl);
+        if (recBtn) actions.append(cp, dl, recBtn);
+        else actions.append(cp, dl);
         ib.append(kv, nameRow, actions);
         if (!recBtn) ib.appendChild(recordNote());
         info.appendChild(ib);
@@ -258,8 +260,9 @@ registerTool({
       nameRow.textContent = art.name;
       const actions = document.createElement('div');
       actions.style.cssText = 'display:flex;gap:8px;margin-top:10px;flex-wrap:wrap';
+      const cp = copyArtifactButton(art, { cls: 'btn-outline' });
       const dl = button('下载水印 PDF', 'btn-primary', () => downloadArtifact(art));
-      actions.append(dl);
+      actions.append(cp, dl);
       ib.append(kv, nameRow, actions);
       recordTaskOrButton({
         tool: 'watermark', toolName: '添加水印',

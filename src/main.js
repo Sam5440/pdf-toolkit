@@ -28,6 +28,7 @@ import { renderUploadsPage } from './components/uploads-page.js';
 import { restoreFromRecord } from './core/restore.js';
 import { stepFromRecord, saveWorkflow } from './core/workflows.js';
 import { isAutoRecordEnabled } from './core/tasklog.js';
+import { copyArtifactButton } from './core/clipboard-file.js';
 import { trackPageview } from './core/analytics.js';
 import {
   addUserFont, listUserFonts, removeUserFont,
@@ -659,6 +660,7 @@ async function renderHistory(content) {
         line.innerHTML = `<span class="ra-ico"></span>
           <div class="ra-info"><div class="ra-name">${esc(o.name)}</div><div class="ra-meta">${fmtBytes(o.size)}</div></div>`;
         line.querySelector('.ra-ico').appendChild(iconNode('doc'));
+        line.appendChild(copyArtifactButton({ name: o.name, mime: o.blob?.type, blob: o.blob }, { cls: 'btn-outline btn-sm' }));
         const dl = button('下载', 'btn-primary btn-sm', () => {
           const url = URL.createObjectURL(o.blob);
           const a = document.createElement('a');

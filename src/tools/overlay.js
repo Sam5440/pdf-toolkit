@@ -11,6 +11,7 @@ import { progressCard, toast, field, select, numberInput, button } from '../comp
 import { fmtBytes } from '../core/format.js';
 import { recordTaskOrButton, recordNote, capturePageForm } from '../core/tasklog.js';
 import { downloadArtifact } from '../core/download.js';
+import { copyArtifactButton } from '../core/clipboard-file.js';
 
 registerTool({
   id: 'overlay',
@@ -324,6 +325,7 @@ registerTool({
         nameRow.textContent = art.name;
         const actions = document.createElement('div');
         actions.style.cssText = 'display:flex;gap:8px;margin-top:10px;flex-wrap:wrap';
+        const cp = copyArtifactButton(art, { cls: 'btn-outline' });
         const dl = button('下载叠加 PDF', 'btn-primary', () => downloadArtifact(art));
         const recBtn = await recordTaskOrButton({
           tool: 'overlay', toolName: 'PDF 叠加',
@@ -333,8 +335,8 @@ registerTool({
           outputs: [{ name: art.name, mime: art.mime, size: art.bytes.byteLength, blob: new Blob([art.bytes], { type: art.mime }) }],
           form: capturePageForm(),
         });
-        if (recBtn) actions.append(dl, recBtn);
-        else actions.append(dl);
+        if (recBtn) actions.append(cp, dl, recBtn);
+        else actions.append(cp, dl);
         ib.append(kv, nameRow, actions);
         if (!recBtn) ib.appendChild(recordNote());
         info.appendChild(ib);

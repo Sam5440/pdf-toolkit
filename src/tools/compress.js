@@ -7,6 +7,7 @@ import { progressCard, warningsBox, toast, field, numberInput, select, checkbox,
 import { fmtBytes, esc } from '../core/format.js';
 import { recordTaskOrButton, recordNote, capturePageForm } from '../core/tasklog.js';
 import { downloadArtifact, downloadZip } from '../core/download.js';
+import { copyArtifactButton } from '../core/clipboard-file.js';
 
 const MODE_LABELS = { smart: '智能图像重压', raster: '栅格化重建', structural: '结构无损' };
 const MODE_DESC = {
@@ -252,7 +253,10 @@ registerTool({
             ${targetBytes != null && r.size <= targetBytes ? ' <span class="badge">达标</span>' : ''}`;
           const art = artifactOf(res, r.id);
           const right = document.createElement('div');
-          if (art) right.appendChild(button('下载此版本', 'btn-outline btn-sm', () => downloadArtifact(art)));
+          if (art) {
+            right.appendChild(copyArtifactButton(art));
+            right.appendChild(button('下载此版本', 'btn-outline btn-sm', () => downloadArtifact(art)));
+          }
           line.append(info, right);
           tb.appendChild(line);
         }

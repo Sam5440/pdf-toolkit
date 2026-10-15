@@ -7,6 +7,7 @@ import {
 import { fmtBytes } from '../../core/format.js';
 import { recordTaskOrButton, recordNote, capturePageForm } from '../../core/tasklog.js';
 import { downloadArtifact, downloadZip } from '../../core/download.js';
+import { copyArtifactButton } from '../../core/clipboard-file.js';
 import { qrMatrix, qrToCanvas } from '../../core/qr.js';
 
 /** 参数卡片：<div class=card><div class=card-body>…</div></div>，返回 {card, body} */
@@ -55,7 +56,7 @@ export function resultCard(p) {
     meta.className = 'ra-meta';
     meta.textContent = `${arts.length > 1 ? `${i + 1} · ` : ''}${fmtBytes(art.bytes.byteLength)}`;
     info.append(nm, meta);
-    rowEl.append(ico, info, button('下载', 'btn-outline btn-sm', () => downloadArtifact(art)));
+    rowEl.append(ico, info, copyArtifactButton(art), button('下载', 'btn-outline btn-sm', () => downloadArtifact(art)));
     list.appendChild(rowEl);
   });
   ib.appendChild(list);

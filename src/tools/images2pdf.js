@@ -9,6 +9,7 @@ import {
 import { fmtBytes } from '../core/format.js';
 import { recordTaskOrButton, recordNote, capturePageForm } from '../core/tasklog.js';
 import { downloadArtifact } from '../core/download.js';
+import { copyArtifactButton } from '../core/clipboard-file.js';
 import { removeDocument } from '../core/files.js';
 
 const EXT_MIME = {
@@ -237,6 +238,7 @@ registerTool({
       kv.appendChild(document.createTextNode(` 转换完成：${items.length} 张图片 → ${res.summary?.pages ?? items.length} 页 · ${fmtBytes(art.bytes.byteLength)} · 用时 ${Math.round(ms / 100) / 10}s`));
       const actions = document.createElement('div');
       actions.style.cssText = 'display:flex;gap:8px;margin-top:10px;flex-wrap:wrap';
+      actions.appendChild(copyArtifactButton(art, { cls: 'btn-outline' }));
       actions.appendChild(button('下载 PDF', 'btn-primary', () => downloadArtifact(art)));
       recordTaskOrButton({
         tool: 'images2pdf', toolName: '图片转 PDF',

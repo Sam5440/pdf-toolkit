@@ -6,6 +6,7 @@ import { inputPanel } from '../components/input.js';
 import { progressCard, warningsBox, toast, field, textInput, select, checkbox, row, button } from '../components/ui.js';
 import { recordTaskOrButton, recordNote, capturePageForm } from '../core/tasklog.js';
 import { downloadArtifact, downloadZip } from '../core/download.js';
+import { copyArtifactButton } from '../core/clipboard-file.js';
 
 const LANGS = [
   ['chi_sim', '简体中文'],
@@ -147,6 +148,7 @@ registerTool({
         info.className = 'kv';
         info.innerHTML = `${iconSvg('doc')} ${art.name} · ${art.bytes.byteLength.toLocaleString()} 字节`;
         const right = document.createElement('div');
+        right.appendChild(copyArtifactButton(art));
         right.appendChild(button('下载', 'btn-outline btn-sm', () => downloadArtifact(art)));
         line.append(info, right);
         cb.appendChild(line);

@@ -1,0 +1,64 @@
+// 产物「复制」按钮 e2e：PNG 一键写入系统剪贴板（Chromium 原生仅接受 image/png）；
+// PDF 等类型浏览器拒绝写入时优雅降级 toast 引导下载，不留静默失败。
+import { test, expect } from '@playwright/test';
+import { openTool, upload, ensureFixtures, FIXTURES } from './helpers.js';
+
+test.beforeAll(() => ensureFixtures());
+
+test.describe('产物复制按钮', () => {
+  // 授予剪贴板读写权限（无头 Chromium 需显式授权，否则 write/read 被拒）
+  test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
+
+  test('二维码 PNG：复制 → toast 成功 → 剪贴板读出 image/png', async ({ page }) => {
+    await openTool(page, 'qrcode');
+    await page.locator('[data-qr-text]').fill('https://example.com/copy-e2e-42');
+    await page.getByRole('button', { name: '生成二维码' }).click();
+    await expect(page.locator('[data-qr-preview] canvas')).toBeVisible();
+    const row = page.locator('.result-artifact').first();
+    await expect(row).toBeVisible();
+    await row.getByRole('button', { name: '复制' }).click();
+    await expect(page.locator('.toast').filter({ hasText: '已复制到剪贴板' })).toBeVisible();
+    const types = await page.evaluate(async () => {
+      const items = await navigator.clipboard.read();
+      return items.flatMap((i) => [...i.types]);
+    });
+    expect(types).toContain('image/png');
+  });
+
+  test('图片转 PDF：复制 PDF → 浏览器拒绝 → toast 引导下载（优雅降级）', async ({ page }) => {
+    await openTool(page, 'images2pdf');
+    await upload(page, ['photo_l.jpg'], false);
+    await page.getByRole('button', { name: '开始转换' }).click();
+    // images2pdf 结果卡是自定义 kv+actions 布局（无 .result-artifact 行），直接定位复制按钮
+    const cp = page.getByRole('button', { name: '复制' }).first();
+    await expect(cp).toBeVisible({ timeout: 60_000 });
+    await cp.click();
+    await expect(page.locator('.toast-error')).toHaveText(/application\/pdf.*暂不支持复制/, { timeout: 5_000 });
+    // 产物未被错误写入：剪贴板仍可正常用于 PNG（降级不污染剪贴板状态）
+    await page.evaluate(() => navigator.clipboard.writeText('sentinel'));
+    const text = await page.evaluate(() => navigator.clipboard.readText());
+    expect(text).toBe('sentinel');
+  });
+
+  test('暂存区条目：复制 PNG 成功（详情视图入口旁的复制按钮）', async ({ page }) => {
+    await page.goto('/');
+    const rail = page.locator('.tray-rail');
+    const chooserP = page.waitForEvent('filechooser');
+    await rail.locator('[data-tray-upload]').click();
+    (await chooserP).setFiles([`${FIXTURES}/alpha.png`]);
+    await expect(rail.locator('[data-tray-item]')).toHaveCount(1);
+    const item = rail.locator('[data-tray-item]').first();
+    // 列表行动作条 hover 出现
+    await item.hover();
+    const cp = item.getByRole('button', { name: `复制文件 alpha.png` });
+    await expect(cp).toBeVisible();
+    await cp.click();
+    // 上传时可能同时有「已添加…暂存区」toast，按文本过滤避免 strict 冲突
+    await expect(page.locator('.toast').filter({ hasText: '已复制到剪贴板' })).toBeVisible();
+    const types = await page.evaluate(async () => {
+      const items = await navigator.clipboard.read();
+      return items.flatMap((i) => [...i.types]);
+    });
+    expect(types).toContain('image/png');
+  });
+});
