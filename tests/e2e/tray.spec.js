@@ -42,6 +42,7 @@ test.describe('PDF 暂存区', () => {
     await expect(rail.locator('.badge', { hasText: '生成' })).toHaveCount(1);
     // 生成的合并结果回填左侧编辑区（同一 PDF 不在暂存区产生重复）
     const genRow = rail.locator('[data-tray-item]').filter({ hasText: /multi3-合并-\d{8}-\d{4}\.pdf/ });
+    await genRow.hover(); // 动作条 hover 显现（display:none 时不在可访问树内）
     await genRow.getByRole('button', { name: '加入' }).click();
     await expect(page.locator('.file-list .tag')).toHaveCount(2);
     await expect(rail.locator('[data-tray-item]')).toHaveCount(2);
@@ -86,7 +87,8 @@ test.describe('PDF 暂存区', () => {
   test('单件预览：点击暂存项直接打开该 PDF', async ({ page }) => {
     await openTool(page, 'viewer');
     await upload(page, ['multi3.pdf']);
-    await page.locator('.tray-item .ti-name').first().click();
+    // 悬浮动作条 hover 时盖住行右侧：点行左部（图标区）触发整行 onclick 预览
+    await page.locator('.tray-item').first().click({ position: { x: 16, y: 16 } });
     await expect(page.locator('.pv-wrap')).toBeVisible();
     await expect(page.locator('.pv-doc')).toHaveCount(1);
     await expect(page.locator('.pv-canvas').first()).toBeVisible({ timeout: 20_000 });
@@ -121,7 +123,7 @@ test.describe('PDF 暂存区', () => {
     await rail.locator('[data-tray-upload]').click();
     (await chooserP).setFiles([path.join(FIXTURES, 'photo_l.jpg')]);
     await expect(rail.locator('[data-tray-item]')).toHaveCount(1);
-    await rail.locator('.tray-item .ti-name').first().click();
+    await rail.locator('.tray-item').first().click({ position: { x: 16, y: 16 } }); // 点行左部避开 hover 动作条
     await expect(page.locator('.pv-wrap')).toBeVisible();
     await expect(page.locator('.pv-img')).toBeVisible();
     await expect(page.locator('.pv-img')).toHaveAttribute('alt', 'photo_l.jpg');

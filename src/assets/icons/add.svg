@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+  <!-- 右侧目标页面：左缘开口，承接推入 -->
+  <path d="M30 8 H37 Q40 8 40 11 V37 Q40 40 37 40 H30"/>
+  <!-- 推入箭头：杆 + 头 -->
+  <path d="M6 24 H28"/>
+  <path d="M19 15 L28 24 L19 33"/>
+</svg>

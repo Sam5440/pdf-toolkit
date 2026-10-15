@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+  <!-- 下箭头：竖杆 + 箭头头部 -->
+  <path d="M24 7 V29"/>
+  <path d="M14 20 L24 30 L34 20"/>
+  <!-- 底部托盘：左右短臂 + 圆角底边 -->
+  <path d="M8 31 V36 Q8 39 11 39 H37 Q40 39 40 36 V31"/>
+</svg>

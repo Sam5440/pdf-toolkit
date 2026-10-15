@@ -1,0 +1,9 @@
+<!-- 复制：蓝色前页压在灰色后页上，双层纸面微倾 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <g transform="rotate(-2 24 24)" stroke-width="2.5">
+    <!-- 后页：右上纸面轮廓，灰色次级 -->
+    <path d="M33 33 Q32.9 33 37 33 Q40 32.9 40 30 Q40.1 20 40 11 Q40 8 37 8 Q27 7.9 18 8 Q15 8 15 11 Q14.9 13 15 15" stroke="#64748B"/>
+    <!-- 前页：左下完整圆角纸面，蓝色主形 -->
+    <rect x="8" y="15" width="25" height="25" rx="3" stroke="#3B82F6"/>
+  </g>
+</svg>

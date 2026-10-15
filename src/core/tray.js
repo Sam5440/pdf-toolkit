@@ -76,6 +76,25 @@ function inferMime(name, mime) {
   return 'application/octet-stream';
 }
 
+/** 详情视图「类型」列：PDF/图片按扩展名大写（JPG/PNG…），其余取扩展名，兜底「文件」（纯函数） */
+export function trayTypeLabel(name, mime) {
+  if (isPdf(name, mime)) return 'PDF';
+  const ext = (String(name || '').match(/\.([a-z0-9]+)$/i)?.[1] || '').toUpperCase();
+  if (/^image\//i.test(String(mime || ''))) return ext || '图片';
+  return ext || '文件';
+}
+
+/** 详情视图排序比较：name 按中文 locale，size/added 按数值；同键并列时按加入时间稳定（纯函数） */
+export function compareTrayItems(a, b, key = 'added', dir = -1) {
+  const mul = dir >= 0 ? 1 : -1;
+  let d = 0;
+  if (key === 'name') d = String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hans-CN');
+  else if (key === 'size') d = (a.size || 0) - (b.size || 0);
+  else d = (a.addedAt || 0) - (b.addedAt || 0);
+  if (!d) d = (a.addedAt || 0) - (b.addedAt || 0);
+  return d * mul;
+}
+
 /** 规范化文件夹路径：去首尾空白与斜杠、折叠连续斜杠 */
 export function normalizeFolderPath(p) {
   return String(p || '').trim().replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '').slice(0, 80);

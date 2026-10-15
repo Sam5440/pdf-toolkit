@@ -76,7 +76,9 @@ test.describe('暂存区文件重命名', () => {
     await page.locator('a.side-link[href="#/tool/merge"]').waitFor();
     await page.locator('a.side-link[href="#/tool/merge"]').click();
     await page.waitForTimeout(250);
-    await page.locator('.tray-rail [data-tray-item]').first().getByRole('button', { name: '加入' }).click();
+    const renamedRow = page.locator('.tray-rail [data-tray-item]').first();
+    await renamedRow.hover(); // 动作条 hover 显现
+    await renamedRow.getByRole('button', { name: '加入' }).click();
     await expect(page.locator('.file-list .tag')).toContainText('新文档名.pdf');
   });
 });

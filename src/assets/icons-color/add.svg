@@ -1,0 +1,10 @@
+<!-- 加入：蓝色推入箭头奔向灰色目标页面，微倾手绘 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <g transform="rotate(-2 24 24)" stroke-width="2.5">
+    <!-- 右侧目标页面：左缘开口，灰色次级 -->
+    <path d="M30 8 Q34 7.9 37 8 Q40 8 40 11 Q40.1 24 40 37 Q40 40 37 40 Q33 40.1 30 40" stroke="#64748B"/>
+    <!-- 推入箭头：杆 + 头，蓝色主形 -->
+    <path d="M6 24 Q17 23.8 28 24" stroke="#3B82F6"/>
+    <path d="M19 15 Q23.8 19.6 28 24 Q23.6 28.4 19 33" stroke="#3B82F6"/>
+  </g>
+</svg>

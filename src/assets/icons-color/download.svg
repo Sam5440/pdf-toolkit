@@ -1,0 +1,10 @@
+<!-- 下载：蓝色下箭头落入灰色托盘，微倾手绘 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <g transform="rotate(-2 24 24)" stroke-width="2.5">
+    <!-- 下箭头：竖杆 + 箭头头部，蓝色主形 -->
+    <path d="M24 7 Q23.8 18 24 29" stroke="#3B82F6"/>
+    <path d="M14 20 Q19 25.2 24 30 Q29 25 34 20" stroke="#3B82F6"/>
+    <!-- 底部托盘：左右短臂 + 圆角底边，灰色次级 -->
+    <path d="M8 31 Q7.9 34 8 36 Q8 39 11 39 Q24 40.1 37 39 Q40 39 40 36 Q40.1 33 40 31" stroke="#64748B"/>
+  </g>
+</svg>

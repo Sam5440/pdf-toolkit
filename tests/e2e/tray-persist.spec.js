@@ -19,7 +19,9 @@ test.describe('暂存区持久化与文件夹', () => {
     await expect(page.locator('[data-tray-toggle] .tray-toggle-n')).toHaveText('1');
     // 恢复的文件可用：加入编辑区
     await openTool(page, 'merge');
-    await rail.locator('[data-tray-item]').first().getByRole('button', { name: '加入' }).click();
+    const row0 = rail.locator('[data-tray-item]').first();
+    await row0.hover(); // 动作条 hover 显现
+    await row0.getByRole('button', { name: '加入' }).click();
     await expect(page.locator('.file-list .tag')).toHaveCount(1);
     await expect(page.locator('.file-list .tag')).toContainText('multi3.pdf');
   });
@@ -97,7 +99,9 @@ test.describe('暂存区持久化与文件夹', () => {
     await page.reload();
     await expect(rail.locator('.ti-name')).toHaveText(['rich.md'], { timeout: 15_000 });
     // 恢复的 md 可回填编辑器
-    await rail.locator('[data-tray-item]').first().getByRole('button', { name: '加入' }).click();
+    const mdRow = rail.locator('[data-tray-item]').first();
+    await mdRow.hover(); // 动作条 hover 显现
+    await mdRow.getByRole('button', { name: '加入' }).click();
     await expect(page.locator('.file-list .tag')).toContainText('rich.md');
   });
 });

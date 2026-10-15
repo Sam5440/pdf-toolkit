@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+  <!-- 后页：右上纸面轮廓（右下段被前页遮住） -->
+  <path d="M33 33 H37 Q40 33 40 30 V11 Q40 8 37 8 H18 Q15 8 15 11 V15"/>
+  <!-- 前页：左下完整圆角纸面 -->
+  <rect x="8" y="15" width="25" height="25" rx="3"/>
+</svg>

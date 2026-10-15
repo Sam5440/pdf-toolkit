@@ -393,13 +393,14 @@ body.tray-collapsed .tray-rail {
   from { opacity: 0; transform: translateX(10px); }
 }
 .tray-item {
-  display: flex; align-items: center; gap: 9px; padding: 8px 9px;
+  position: relative; /* 动作条悬浮层锚点 */
+  display: flex; align-items: flex-start; gap: 9px; padding: 8px 9px;
   border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--card);
   cursor: grab; transition: border-color 0.12s, box-shadow 0.12s;
 }
 .tray-item:hover { border-color: var(--primary); }
 .tray-item.dragging, .tray-card.dragging { opacity: 0.45; }
-.tray-item .ti-ico { color: var(--primary); flex-shrink: 0; display: inline-flex; }
+.tray-item .ti-ico { color: var(--primary); flex-shrink: 0; display: inline-flex; margin-top: 2px; }
 .tray-item .ti-ico .icon-svg { width: 18px; height: 18px; }
 .ti-info { flex: 1; min-width: 0; }
 /* 文件名最多两行折行显示（约 30 字），超出再省略 */
@@ -410,8 +411,26 @@ body.tray-collapsed .tray-rail {
 }
 .ti-meta { font-size: 11px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .ti-time { color: var(--muted); }
-.tray-actions { display: flex; gap: 3px; flex-shrink: 0; }
+/* 动作条：悬浮在行右侧（不再挤压文件名/元信息——修复行内错位）。
+   按钮为图标态（.tray-ico-btn），单行放得下，不折行不溢出卡片边界 */
+.tray-actions { gap: 3px; flex-shrink: 0; }
+.tray-item .tray-actions {
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+  display: none; z-index: 3;
+  background: var(--card); border: 1px solid var(--border); border-radius: 7px;
+  padding: 2px; box-shadow: var(--shadow-sm);
+  flex-wrap: nowrap; justify-content: flex-end;
+}
+.tray-item:hover .tray-actions, .tray-item:focus-within .tray-actions { display: flex; }
 .btn-xs { padding: 2px 8px; font-size: 11.5px; border-radius: 5px; }
+/* 动作条图标按钮：定宽方块，svg/emoji 统一 14px（含文件夹移动下拉时整体仍 < 240px） */
+.tray-ico-btn {
+  width: 26px; height: 24px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.tray-ico-btn .icon-svg { width: 14px; height: 14px; }
+.tray-ico-btn .icon-emoji { font-size: 12px; line-height: 1; }
+.tray-ico-btn.tray-rm { font-size: 12px; font-weight: 600; }
 
 .tray-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 10px; }
 .tray-card {
@@ -431,9 +450,11 @@ body.tray-collapsed .tray-rail {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
   overflow: hidden; white-space: normal; word-break: break-all;
 }
-.tray-card-meta { font-size: 10.5px; margin-top: 2px; display: flex; gap: 4px; align-items: center; }
+.tray-card-meta { font-size: 10.5px; margin-top: 2px; display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+/* 封面卡动作条：图标态单行排布，限制在卡片边界内（修复溢出到卡外的严重错位） */
 .tray-card-actions {
-  position: absolute; top: 10px; right: 10px; display: none; gap: 2px;
+  position: absolute; top: 6px; right: 6px; display: none; gap: 2px;
+  flex-wrap: nowrap; justify-content: flex-end; max-width: calc(100% - 12px);
   background: var(--card); border: 1px solid var(--border); border-radius: 6px;
   padding: 2px; box-shadow: var(--shadow-sm);
 }
@@ -471,13 +492,20 @@ body.tray-collapsed .tray-rail {
   width: 100%; min-width: 0; font-size: 12px; font-weight: 600; padding: 2px 6px;
 }
 .tray-move-sel {
-  display: none; /* 行内悬浮出现：默认收起避免挤压文件名（列表行宽有限） */
+  display: none; /* 悬浮动作条内出现：默认收起避免挤压文件名 */
   max-width: 96px; font-size: 11px; padding: 2px 4px; border: 1px solid var(--border);
   border-radius: 5px; background: var(--card); color: var(--muted); flex-shrink: 0;
 }
 .tray-item:hover .tray-move-sel, .tray-item:focus-within .tray-move-sel { display: block; }
-/* 移动端无 hover：始终显示（抽屉内行宽足够） */
-@media (max-width: 1020px) { .tray-item .tray-move-sel { display: block; } }
+/* 移动端无 hover：动作条改静态整行（折行靠右），行内元素全部可见 */
+@media (max-width: 1020px) {
+  .tray-item { flex-wrap: wrap; }
+  .tray-item .tray-actions {
+    position: static; transform: none; display: flex;
+    order: 5; flex-basis: 100%; justify-content: flex-end;
+  }
+  .tray-item .tray-move-sel { display: block; }
+}
 /* 图片预览（预览弹层内直接显示位图） */
 .pv-img { display: block; max-width: 100%; margin: 0 auto 18px; border: 1px solid var(--border); border-radius: 4px; background: #fff; box-shadow: var(--shadow-sm); }
 
@@ -517,6 +545,57 @@ body.tray-collapsed .tray-rail {
 
 /* 抽屉外暗化幕布（真实元素单例，见 components/tray.js；桌面隐藏） */
 .tray-backdrop { display: none; }
+
+/* ---- 暂存区详情视图（文件管理器式多列信息） ---- */
+.tray-body:has(.tray-table) { overflow: auto; } /* 表格设 min-width，窄轨横向滚动 */
+.tray-table { min-width: 460px; }
+.tt-head, .tt-row {
+  display: grid; grid-template-columns: minmax(150px, 1fr) 44px 62px 52px 44px 82px;
+  gap: 8px; align-items: center;
+}
+.tt-head {
+  position: sticky; top: -10px; z-index: 2; background: var(--card);
+  padding: 4px 8px 6px; font-size: 11px; color: var(--muted); font-weight: 600;
+  border-bottom: 1px solid var(--border);
+}
+.tt-sort {
+  background: none; border: 0; padding: 0; font: inherit; color: inherit;
+  cursor: pointer; text-align: left; font-weight: 600;
+}
+.tt-sort:hover, .tt-sort.active { color: var(--primary); }
+.tt-row {
+  padding: 7px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--card); cursor: grab; margin-top: 5px; position: relative;
+  font-size: 12px; transition: border-color 0.12s;
+}
+.tt-row:hover { border-color: var(--primary); }
+.tt-row.dragging { opacity: 0.45; }
+.tt-name { display: flex; gap: 7px; min-width: 0; align-items: flex-start; }
+.tt-name .ti-name { font-size: 12px; }
+.tt-col-type, .tt-col-pages, .tt-col-src { color: var(--muted); font-size: 11px; }
+.tt-col-size, .tt-col-time { font-size: 11px; color: var(--text-soft); }
+.tt-col-time { text-align: right; }
+/* 动作条与列表视图同款悬浮层（图标态单行） */
+.tt-row .tray-actions {
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+  display: none; z-index: 3;
+  background: var(--card); border: 1px solid var(--border); border-radius: 7px;
+  padding: 2px; box-shadow: var(--shadow-sm);
+  flex-wrap: nowrap; justify-content: flex-end;
+}
+.tt-row:hover .tray-actions, .tt-row:focus-within .tray-actions { display: flex; }
+
+/* ---- 暂存区全屏化（body.tray-max）：铺满视口当文件管理器用 ---- */
+body.tray-max .tray-rail {
+  position: fixed; inset: 0; z-index: 96;
+  width: 100vw !important; height: 100dvh; max-width: none;
+  border-left: none; opacity: 1; visibility: visible; pointer-events: auto;
+  transform: none; /* 压过移动端抽屉态的 translateX 隐藏 */
+  transition: none;
+}
+body.tray-max .tray-resizer { display: none; }
+body.tray-max .tray-fold { display: none; }
+body.tray-max .tray-table { min-width: 640px; }
 
 /* 响应式：窄屏时暂存区改为右侧滑入的抽屉覆盖层，顶栏按钮开关 */
 @media (max-width: 1020px) {
