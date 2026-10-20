@@ -29,7 +29,7 @@ test.describe('收藏系统', () => {
     await expect(page.locator('.home-more-link button')).toContainText('更多工具页');
   });
 
-  test('#/more 专项页：扩展分类在前、核心目录在后，54 张卡', async ({ page }) => {
+  test('#/more 专项页：扩展分类在前、核心目录在后，55 张卡', async ({ page }) => {
     await page.goto('/#/more');
     await expect(page.locator('.tb-title')).toContainText('更多工具');
     const heads = page.locator('.home-sec h2');
@@ -37,8 +37,8 @@ test.describe('收藏系统', () => {
     await expect(heads.filter({ hasText: '转换为 PDF' })).toHaveCount(1);
     await expect(page.locator('.home-sec h2:text-is("优化")')).toHaveCount(1);
     await expect(page.locator('.home-sec-divider')).toHaveCount(1);
-    // 39 扩展 + 15 核心 = 54 张卡
-    await expect(page.locator('.tool-grid .tool-card')).toHaveCount(54);
+    // 40 扩展 + 15 核心 = 55 张卡
+    await expect(page.locator('.tool-grid .tool-card')).toHaveCount(55);
     await expect(page.locator('[data-star="crop"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('[data-star="md2pdf"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('[data-star="convert"]')).toHaveAttribute('aria-pressed', 'true');

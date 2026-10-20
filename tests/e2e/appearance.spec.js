@@ -4,12 +4,12 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('外观：内联展开 / 列表视图 / 多巴胺配色', () => {
-  test('首页底部入口内联展开 54 个功能（扩展分组+核心目录），可收起且收藏区不受影响', async ({ page }) => {
+  test('首页底部入口内联展开 55 个功能（扩展分组+核心目录），可收起且收藏区不受影响', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('.home-more-open')).toHaveCount(0);
     await page.locator('.home-more-link button').click();
-    // 39 扩展 + 15 核心目录 = 54；核心目录分隔线在列
-    await expect(page.locator('.home-more-open .tool-card')).toHaveCount(54);
+    // 40 扩展 + 15 核心目录 = 55；核心目录分隔线在列
+    await expect(page.locator('.home-more-open .tool-card')).toHaveCount(55);
     await expect(page.locator('.home-more-open .home-sec-divider')).toContainText('核心工具');
     await expect(page.locator('.home-more-open h2:text-is("转换为 PDF")')).toHaveCount(1);
     // 收起
@@ -32,13 +32,13 @@ test.describe('外观：内联展开 / 列表视图 / 多巴胺配色', () => {
     await expect(page.locator('.tool-grid .tool-card')).toHaveCount(29);
   });
 
-  test('更多页同样支持卡片/列表双向切换（54 条）', async ({ page }) => {
+  test('更多页同样支持卡片/列表双向切换（55 条）', async ({ page }) => {
     await page.goto('/#/more');
     await page.getByRole('button', { name: '列表视图' }).click();
-    await expect(page.locator('.tool-list .tool-row')).toHaveCount(54);
+    await expect(page.locator('.tool-list .tool-row')).toHaveCount(55);
     await expect(page.locator('.home-sec-divider')).toContainText('核心工具');
     await page.getByRole('button', { name: '卡片视图' }).click();
-    await expect(page.locator('.tool-grid .tool-card')).toHaveCount(54);
+    await expect(page.locator('.tool-grid .tool-card')).toHaveCount(55);
   });
 
   test('多巴胺浮钮：单击换随机配色（避开当前）+ 刷新持久，双击恢复默认', async ({ page }) => {

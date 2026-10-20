@@ -55,6 +55,7 @@ export const SEARCH_INTROS = {
   textbed: '文本床：把文本/代码/日志一键生成公开分享链接，6 个免费服务可选（rentry 永久可编辑 / dpaste / paste.gg / GitHub Gist / 文件床文本快传），编辑码保存本机；上传记录永久保存可检测失效与重传。',
   'clipboard-files': '文件剪贴板：把任意文件一键复制到系统剪贴板——图片转 PNG 全平台通用，其它文件走 Chromium「Web 自定义格式」可在浏览器窗口间互贴；也支持从剪贴板粘贴/读取文件进列表再下载，全程本地不经网络。',
   'font-unembed': '解除 TTF/OTF/WOFF 字体的嵌入限制（OS/2 表 fsType 置 0），让受限字体可正常嵌入 PDF/Office 文档；可选输出「改名版」与原字体安装并存，文件名与改名后缀可自定义，zip 压缩包内 GBK 文件名自动修复。',
+  codeshot: '把源代码渲染成精美的分享图片：40+ 语言语法高亮、10 种配色主题、行号与起始行号、指定行高亮、macOS/Windows 窗口栏、纯色/渐变/透明背景与投影，纯本地 Canvas 直绘，导出 PNG/SVG，可从文件导入自动识别语言。',
 };
 
 export const SEARCH_KEYWORDS = {
@@ -91,6 +92,7 @@ export const SEARCH_KEYWORDS = {
   scan: ['扫描', '拍照', '摄像头', 'scan', '相机', '纸质文件', '连拍'],
   qrcode: ['二维码', 'qrcode', 'qr', '生成码', '扫码', '网址转码', '二维码生成', 'qr码', '样式', '彩色二维码', '圆点', '渐变', 'logo'],
   passgen: ['密码生成', '随机密码', 'password generator', '强密码', '随机串', '安全密码', '随机生成'],
+  codeshot: ['代码截图', '代码图片', '源码截图', 'codeshot', 'code image', 'carbon', '代码美化', '代码高亮图', '分享图', '代码分享', '行号', '行高亮', '代码转图片', '代码卡片', '截图美化'],
   invoice: ['发票', 'invoice', '单据', '收据', '票据', 'billing'],
   sign: ['签名', '签字', '签署', 'sign', 'signature', '手写', '盖章', '合同签署'],
   redact: ['涂黑', '遮盖', 'redact', '敏感信息', '脱敏', '保密', '打码', '涂抹', '删除敏感'],

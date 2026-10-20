@@ -44,6 +44,7 @@ import './more/clipboard-files.js';
 import './more/passgen.js';
 import './more/font-unembed.js';
 import './more/invoice.js';
+import './more/codeshot.js';
 // 万能格式转换：吸收原 20 个「xx 转 xx」扩展工具（rtf/epub/odf/excel/svg/tiff/heic→pdf、
 // pdf→word/ppt/ppt图/excel/html/md/rtf/epub/odf/tiff/svg、webp/heic→jpg/png）
 import './more/convert.js';

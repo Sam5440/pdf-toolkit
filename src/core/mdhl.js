@@ -110,12 +110,15 @@ const colorOfCls = (cls) => {
   return null;
 };
 
+/** hljs 类串 → GitHub Light 十六进颜色（同 colorOfCls 映射，供外部主题派生用） */
+export const HLJS_CLASS_COLORS = CLASS_COLORS;
+
 /**
- * 代码 → 高亮 token [{v, c?}]（c = 十六进颜色；c 缺省为正文色）。
- * 已知语言 → 精确高亮；无语言 → 自动探测（限长）；未知语言 → null（纯文本，与 md-to-pdf 一致）。
- * token 文本连回恒等于原代码，PDF/Word 端可安全以 token 替代整行文本。
+ * 代码 → 高亮 token [{v, cls}]（cls = hljs 类串或 ''；语言未知/失败 → null）。
+ * 类名级输出：调用方既可经 CLASS_COLORS 落色（highlightTokens），也可按自有主题
+ * 逐类名配色（如代码截图工具的暗色/彩色主题）。
  */
-export function highlightTokens(code, lang) {
+export function highlightClasses(code, lang) {
   const text = String(code ?? '');
   const langName = normalizeLang(lang);
   let html;
@@ -130,11 +133,22 @@ export function highlightTokens(code, lang) {
   } catch {
     return null;
   }
-  const toks = parseHljsHtml(html).map((t) => {
+  const toks = parseHljsHtml(html);
+  return toks.length ? toks : null;
+}
+
+/**
+ * 代码 → 高亮 token [{v, c?}]（c = 十六进颜色；c 缺省为正文色）。
+ * 已知语言 → 精确高亮；无语言 → 自动探测（限长）；未知语言 → null（纯文本，与 md-to-pdf 一致）。
+ * token 文本连回恒等于原代码，PDF/Word 端可安全以 token 替代整行文本。
+ */
+export function highlightTokens(code, lang) {
+  const toks = highlightClasses(code, lang);
+  if (!toks) return null;
+  return toks.map((t) => {
     const c = colorOfCls(t.cls);
     return c ? { v: t.v, c } : { v: t.v };
   });
-  return toks.length ? toks : null;
 }
 
 /** 代码 → 高亮 HTML（hljs-* span，类名配色见 components.css 双色板）；无语言/未知语言回退纯转义 */
