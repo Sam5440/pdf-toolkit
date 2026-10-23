@@ -1,6 +1,8 @@
-// 产物复制到剪贴板：写入尝试序列（纯函数）+ 暂存区详情视图纯助手
+// 产物复制到剪贴板：写入尝试序列（纯函数）+ Web Share 分享（navigator 注入可测）+ 暂存区详情视图纯助手
 import { describe, it, expect } from 'vitest';
-import { planClipboardWrites } from '../../src/core/clipboard-file.js';
+import {
+  planClipboardWrites, artifactToShareFile, canShareArtifact, shareArtifact,
+} from '../../src/core/clipboard-file.js';
 import { trayTypeLabel, compareTrayItems } from '../../src/core/tray.js';
 
 describe('planClipboardWrites（Chromium 只接受 image/png 写入的策略表）', () => {
@@ -22,6 +24,49 @@ describe('planClipboardWrites（Chromium 只接受 image/png 写入的策略表�
   it('缺失/未知 MIME 按原生尝试处理', () => {
     expect(planClipboardWrites('')).toEqual(['native']);
     expect(planClipboardWrites('application/octet-stream')).toEqual(['native']);
+  });
+});
+
+describe('artifactToShareFile / canShareArtifact / shareArtifact（Web Share API）', () => {
+  const PDF = new Uint8Array([37, 80, 68, 70]); // %PDF
+
+  it('artifactToShareFile：name/mime 进 File，裸 bytes 包装为 blob', () => {
+    const f = artifactToShareFile({ name: 'a.pdf', mime: 'application/pdf', bytes: PDF });
+    expect(f).toBeInstanceOf(File);
+    expect(f.name).toBe('a.pdf');
+    expect(f.type).toBe('application/pdf');
+    expect(f.size).toBe(4);
+  });
+
+  it('artifactToShareFile：blob 优先；bytes 为 Blob 时 mime 取其 type；缺名兜底 file', () => {
+    const blob = new Blob([PDF], { type: 'application/pdf' });
+    expect(artifactToShareFile({ bytes: blob, name: 'b.pdf' }).type).toBe('application/pdf');
+    expect(artifactToShareFile({ blob, name: 'b.pdf' }).type).toBe('application/octet-stream');
+    expect(artifactToShareFile({ bytes: PDF, mime: 'application/pdf' }).name).toBe('file');
+  });
+
+  it('canShareArtifact：canShare({files}) 探测，缺失/异常一律视为不支持', () => {
+    const art = { name: 'a.pdf', mime: 'application/pdf', bytes: PDF };
+    expect(canShareArtifact(art, { canShare: () => true })).toBe(true);
+    expect(canShareArtifact(art, { canShare: () => false })).toBe(false);
+    expect(canShareArtifact(art, {})).toBe(false);
+    expect(canShareArtifact(art, { canShare: () => { throw new Error('x'); } })).toBe(false);
+  });
+
+  it('shareArtifact：成功转交 files+title；用户取消面板（AbortError）不算失败', async () => {
+    let got = null;
+    const nav = { canShare: () => true, share: async (d) => { got = d; } };
+    await expect(shareArtifact({ name: 'b.pdf', mime: 'application/pdf', bytes: PDF }, nav)).resolves.toBe('shared');
+    expect(got.files).toHaveLength(1);
+    expect(got.files[0].name).toBe('b.pdf');
+    expect(got.files[0].type).toBe('application/pdf');
+    expect(got.title).toBe('b.pdf');
+    const cancelNav = { canShare: () => true, share: async () => { throw new DOMException('abort', 'AbortError'); } };
+    await expect(shareArtifact({ name: 'b.pdf', mime: 'application/pdf', bytes: PDF }, cancelNav)).resolves.toBe('cancelled');
+  });
+
+  it('shareArtifact：环境不支持抛面向用户的错误', async () => {
+    await expect(shareArtifact({ name: 'b.pdf', bytes: PDF }, {})).rejects.toThrow('不支持文件分享');
   });
 });
 

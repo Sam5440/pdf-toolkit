@@ -22,7 +22,7 @@ import { fmtBytes, baseName } from '../core/format.js';
 import { buildOutputName } from '../core/naming.js';
 import { recordTaskOrButton, recordNote, capturePageForm } from '../core/tasklog.js';
 import { downloadArtifact } from '../core/download.js';
-import { copyArtifactButton } from '../core/clipboard-file.js';
+import { copyArtifactButton, shareArtifactButton } from '../core/clipboard-file.js';
 
 const DPI = 110;
 
@@ -756,6 +756,7 @@ registerTool({
       note.textContent = `输出：${art.name}（仅追加新内容，未改动既有文字与排版）`;
       const actions = document.createElement('div');
       actions.style.cssText = 'display:flex;gap:8px;margin-top:10px;flex-wrap:wrap';
+      actions.appendChild(shareArtifactButton(art, { cls: 'btn-outline' }));
       actions.appendChild(copyArtifactButton(art, { cls: 'btn-outline' }));
       actions.appendChild(button('下载编辑结果', 'btn-primary', () => downloadArtifact(art)));
       ib.append(kv, note, actions);

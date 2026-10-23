@@ -14,7 +14,7 @@ import { sendToActivePanel } from './input.js';
 import { toast, button, openModal, confirmDialog } from './ui.js';
 import { iconNode } from './icons.js';
 import { downloadArtifact, downloadZip } from '../core/download.js';
-import { copyArtifactButton } from '../core/clipboard-file.js';
+import { copyArtifactButton, shareArtifactButton } from '../core/clipboard-file.js';
 import { ensureDoc, run } from '../core/engine.js';
 
 const COLLAPSE_KEY = 'pdftoolkit.tray.collapsed';
@@ -742,6 +742,9 @@ function buildRail() {
     const cpBtn = copyArtifactButton({ name: it.name, mime: it.mime, bytes: it.file }, { cls: 'btn-ghost btn-xs tray-ico-btn', icon: 'copy' });
     cpBtn.setAttribute('aria-label', `复制文件 ${it.name}`);
     cpBtn.title = '复制到剪贴板（图片可直接粘贴；其他类型受浏览器限制）';
+    const shBtn = shareArtifactButton({ name: it.name, mime: it.mime, bytes: it.file }, { cls: 'btn-ghost btn-xs tray-ico-btn', icon: 'share' });
+    shBtn.setAttribute('aria-label', `分享文件 ${it.name}`);
+    shBtn.title = '通过系统分享面板发送文件（AirDrop / 邮件 / 微信等）';
     const renBtn = button('', 'btn-ghost btn-xs tray-ico-btn', () => beginItemRename(it, renderBody));
     renBtn.appendChild(iconNode('edit'));
     renBtn.title = '重命名（回车确认，Esc 取消）';
@@ -755,7 +758,7 @@ function buildRail() {
     const rmBtn = button('✕', 'btn-ghost btn-xs tray-ico-btn tray-rm', () => removeFromTray(it.id));
     rmBtn.title = '从暂存区移除';
     rmBtn.setAttribute('aria-label', `移除 ${it.name}`);
-    wrap.append(addBtn, cpBtn, renBtn, dlBtn, rmBtn);
+    wrap.append(addBtn, shBtn, cpBtn, renBtn, dlBtn, rmBtn);
     return wrap;
   }
 

@@ -8,7 +8,7 @@ import { baseName } from '../core/format.js';
 import { buildOutputName, paramsToken } from '../core/naming.js';
 import { recordTaskOrButton, recordNote, capturePageForm } from '../core/tasklog.js';
 import { downloadArtifact } from '../core/download.js';
-import { copyArtifactButton } from '../core/clipboard-file.js';
+import { copyArtifactButton, shareArtifactButton } from '../core/clipboard-file.js';
 import { addResultArtifacts } from '../core/tray.js';
 
 registerTool({
@@ -122,6 +122,7 @@ registerTool({
         bytes: new TextEncoder().encode(full),
       };
       addResultArtifacts([art]); // 本地构建的产物（未经引擎 run）：入架对齐其他工具
+      actions.appendChild(shareArtifactButton(art, { cls: 'btn-outline' }));
       actions.appendChild(copyArtifactButton(art, { cls: 'btn-outline' }));
       actions.appendChild(button('下载 TXT', 'btn-primary', () => downloadArtifact(art)));
       cb.appendChild(actions);

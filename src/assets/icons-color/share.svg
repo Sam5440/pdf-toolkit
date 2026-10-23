@@ -1,0 +1,10 @@
+<!-- 分享：蓝色三节点 + 灰色连线，统一微倾 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <g transform="rotate(-2 24 24)" stroke-width="2.5">
+    <line x1="16.6" y1="21.5" x2="31.4" y2="13.5" stroke="#64748B"/>
+    <line x1="16.6" y1="26.5" x2="31.4" y2="34.5" stroke="#64748B"/>
+    <circle cx="12" cy="24" r="5" stroke="#3B82F6"/>
+    <circle cx="36" cy="11" r="5" stroke="#3B82F6"/>
+    <circle cx="36" cy="37" r="5" stroke="#3B82F6"/>
+  </g>
+</svg>

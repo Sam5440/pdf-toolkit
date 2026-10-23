@@ -7,7 +7,7 @@ import { progressCard, warningsBox, toast, field, passwordInput, checkbox, row, 
 import { fmtBytes, esc } from '../core/format.js';
 import { recordTaskOrButton, recordNote, capturePageForm } from '../core/tasklog.js';
 import { downloadArtifact } from '../core/download.js';
-import { copyArtifactButton } from '../core/clipboard-file.js';
+import { copyArtifactButton, shareArtifactButton } from '../core/clipboard-file.js';
 
 const PERMS = [
   ['print', '打印'],
@@ -125,6 +125,7 @@ registerTool({
       kv.innerHTML = `${iconSvg('success')} 完成：<b>${esc(art.name)}</b> · ${fmtBytes(art.bytes.byteLength)}${extra ? ` · ${extra}` : ''}`;
       const actions = document.createElement('div');
       actions.style.cssText = 'display:flex;gap:8px;margin-top:10px';
+      actions.appendChild(shareArtifactButton(art, { cls: 'btn-outline' }));
       actions.appendChild(copyArtifactButton(art, { cls: 'btn-outline' }));
       actions.appendChild(button('下载', 'btn-primary', () => downloadArtifact(art)));
       cb.append(kv, actions);

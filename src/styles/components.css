@@ -4,6 +4,10 @@
    全部对齐 shadcn/ui (new-york) 视觉规范；类名与存量代码兼容。
    ============================================================ */
 
+/* ---- hidden 属性兜底：作者层 display 规则（如 .btn 的 inline-flex）会压过 UA 的
+   [hidden] 默认，这里强制生效；.hidden = true 的调用点（分享按钮/logBox/crop 舞台）语义即「彻底不可见」 ---- */
+[hidden] { display: none !important; }
+
 /* ---- 收藏星标（工具卡片右上角） ---- */
 .fav-star {
   position: absolute; top: 7px; right: 7px;

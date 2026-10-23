@@ -16,7 +16,7 @@ import { buildOutputName, paramsToken } from '../core/naming.js';
 import { parsePageRange } from '../core/pagerange.js';
 import { recordTaskOrButton, recordNote, capturePageForm } from '../core/tasklog.js';
 import { downloadArtifact, downloadZip } from '../core/download.js';
-import { copyArtifactButton } from '../core/clipboard-file.js';
+import { copyArtifactButton, shareArtifactButton } from '../core/clipboard-file.js';
 
 registerTool({
   id: 'extractimages',
@@ -192,6 +192,7 @@ registerTool({
         mt.textContent = `${pageTxt}${dimTxt} · ${fmtBytes(art.bytes.byteLength)}`;
         info.append(nm, mt);
         line.append(ico, info);
+        line.appendChild(shareArtifactButton(art));
         line.appendChild(copyArtifactButton(art));
         line.appendChild(button('下载', 'btn-outline btn-sm', () => downloadArtifact(art)));
         ib.appendChild(line);

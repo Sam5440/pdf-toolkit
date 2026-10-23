@@ -30,7 +30,7 @@ export const EMOJI = {
   dopamine: '🎨',
   workflow: '🧩', database: '🗃️', restore: '↩️',
   doc: '📄', trash: '🗑', warn: '⚠️', image: '🖼', 'more-grid': '🧰', tray: '📥',
-  folder: '📁', copy: '⧉', download: '⬇️', add: '➕',
+  folder: '📁', copy: '⧉', download: '⬇️', add: '➕', share: '📤',
   // 「更多」分组
   rotate: '🔄', removepages: '➖', extractpages: '📤', nup: '🔲', halve: '➗',
   crop: '⬜', pagenumbers: '#️⃣', bookmarks: '🔖', docinfo: 'ℹ️', metaclean: '🧹',

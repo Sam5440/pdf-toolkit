@@ -10,7 +10,7 @@ import { parsePageRange, splitGroups } from '../core/pagerange.js';
 import { fmtBytes, baseName } from '../core/format.js';
 import { recordTaskOrButton, recordNote, capturePageForm } from '../core/tasklog.js';
 import { downloadArtifact, downloadZip } from '../core/download.js';
-import { copyArtifactButton } from '../core/clipboard-file.js';
+import { copyArtifactButton, shareArtifactButton } from '../core/clipboard-file.js';
 
 /** 组页码（0基数组）→ 展示文案 */
 function fmtGroupPages(pages) {
@@ -250,7 +250,7 @@ registerTool({
         meta.textContent = `组${i + 1} · ${fmtBytes(art.bytes.byteLength)}`;
         info.append(nm, meta);
         const dl = button('下载', 'btn-outline btn-sm', () => downloadArtifact(art));
-        rowEl.append(ico, info, copyArtifactButton(art), dl);
+        rowEl.append(ico, info, shareArtifactButton(art), copyArtifactButton(art), dl);
         list.appendChild(rowEl);
       });
       ib.appendChild(list);

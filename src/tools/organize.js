@@ -9,7 +9,7 @@ import { parsePageRange } from '../core/pagerange.js';
 import { fmtBytes } from '../core/format.js';
 import { recordTaskOrButton, recordNote, capturePageForm } from '../core/tasklog.js';
 import { downloadArtifact } from '../core/download.js';
-import { copyArtifactButton } from '../core/clipboard-file.js';
+import { copyArtifactButton, shareArtifactButton } from '../core/clipboard-file.js';
 
 registerTool({
   id: 'organize',
@@ -170,6 +170,7 @@ registerTool({
       kv.appendChild(b);
       const actions = document.createElement('div');
       actions.style.cssText = 'display:flex;gap:8px;margin-top:10px;flex-wrap:wrap';
+      actions.appendChild(shareArtifactButton(art, { cls: 'btn-outline' }));
       actions.appendChild(copyArtifactButton(art, { cls: 'btn-outline' }));
       actions.appendChild(button('下载整理结果', 'btn-primary', () => downloadArtifact(art)));
       ib.append(kv, actions);
