@@ -7,9 +7,9 @@ export const ROOT = path.resolve(import.meta.dirname, '../..');
 export const FIXTURES = path.join(ROOT, 'tests/fixtures/out');
 export const ARTIFACTS = path.join(ROOT, 'tests/e2e/.artifacts');
 
-/** 确保合成夹具已生成（幂等） */
+/** 确保合成夹具已生成（幂等；判据用 red.png——图片编辑簇批次新增，存量环境会补生成一次） */
 export function ensureFixtures() {
-  if (!fs.existsSync(path.join(FIXTURES, 'multi3.pdf'))) {
+  if (!fs.existsSync(path.join(FIXTURES, 'red.png'))) {
     execSync('python3 scripts/build_fixtures.py', { cwd: ROOT, stdio: 'inherit' });
   }
   fs.mkdirSync(ARTIFACTS, { recursive: true });

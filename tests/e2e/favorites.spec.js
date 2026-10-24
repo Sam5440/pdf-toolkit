@@ -2,14 +2,14 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('收藏系统', () => {
-  test('首页默认显示 29 个工具（15 核心 + 14 个常用扩展工具），实用工具分区置顶', async ({ page }) => {
+  test('首页默认显示 32 个工具（15 核心 + 17 个常用扩展工具），实用工具分区置顶', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('.home-sec h2')).toHaveCount(9, { timeout: 15_000 });
     await expect(page.locator('.home-sec h2')).toHaveText(['实用工具', '优化', '页面', '内容', '转换', '安全', '检查', '页面处理', '转换为 PDF']);
     const cards = page.locator('.tool-grid .tool-card');
-    await expect(cards).toHaveCount(29);
-    // 实用工具整组 12 件（defaultFav，含万能格式转换）默认在首页且分区第一
-    const utilIds = ['convert', 'qrcode', 'qrcode-scan', 'hash-calc', 'crypt', 'imgocr', 'filebed', 'image-bed', 'textbed', 'clipboard-files', 'font-unembed', 'invoice'];
+    await expect(cards).toHaveCount(32);
+    // 实用工具整组 15 件（defaultFav，含万能格式转换与图片编辑簇）默认在首页且分区第一
+    const utilIds = ['convert', 'qrcode', 'qrcode-scan', 'hash-calc', 'crypt', 'imgocr', 'filebed', 'image-bed', 'textbed', 'clipboard-files', 'font-unembed', 'invoice', 'img-stitch', 'img-crop', 'img-text'];
     for (const id of utilIds) {
       await expect(page.locator(`.home-sec:has(h2:text-is("实用工具")) + .tool-grid a.tool-card[href="#/tool/${id}"]`)).toHaveCount(1);
     }
@@ -24,12 +24,12 @@ test.describe('收藏系统', () => {
     await expect(page.locator('[data-star="md2pdf"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('[data-star="convert"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('[data-star="qrcode"]')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('.fav-star.on')).toHaveCount(29);
+    await expect(page.locator('.fav-star.on')).toHaveCount(32);
     // 底部入口：内联展开切换（点击在下方展开全部扩展功能，不再跳转专项页）
     await expect(page.locator('.home-more-link button')).toContainText('更多工具页');
   });
 
-  test('#/more 专项页：扩展分类在前、核心目录在后，55 张卡', async ({ page }) => {
+  test('#/more 专项页：扩展分类在前、核心目录在后，60 张卡', async ({ page }) => {
     await page.goto('/#/more');
     await expect(page.locator('.tb-title')).toContainText('更多工具');
     const heads = page.locator('.home-sec h2');
@@ -37,8 +37,8 @@ test.describe('收藏系统', () => {
     await expect(heads.filter({ hasText: '转换为 PDF' })).toHaveCount(1);
     await expect(page.locator('.home-sec h2:text-is("优化")')).toHaveCount(1);
     await expect(page.locator('.home-sec-divider')).toHaveCount(1);
-    // 40 扩展 + 15 核心 = 55 张卡
-    await expect(page.locator('.tool-grid .tool-card')).toHaveCount(55);
+    // 45 扩展 + 15 核心 = 60 张卡
+    await expect(page.locator('.tool-grid .tool-card')).toHaveCount(60);
     await expect(page.locator('[data-star="crop"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('[data-star="md2pdf"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('[data-star="convert"]')).toHaveAttribute('aria-pressed', 'true');
@@ -76,18 +76,18 @@ test.describe('收藏系统', () => {
     await star.click();
     // 首页即时重渲染：卡片消失
     await expect(page.locator('a.tool-card[href="#/tool/compress"]')).toHaveCount(0);
-    await expect(page.locator('.tool-grid .tool-card')).toHaveCount(28);
+    await expect(page.locator('.tool-grid .tool-card')).toHaveCount(31);
     // 刷新持久化
     await page.reload();
     await expect(page.locator('a.tool-card[href="#/tool/compress"]')).toHaveCount(0);
-    await expect(page.locator('.tool-grid .tool-card')).toHaveCount(28);
+    await expect(page.locator('.tool-grid .tool-card')).toHaveCount(31);
     // 恢复：去专项页重新收藏（首页已无该卡片可点）
     await page.goto('/#/more');
     await page.locator('[data-star="compress"]').click();
     await expect(page.locator('[data-star="compress"]')).toHaveAttribute('aria-pressed', 'true');
     await page.goto('/');
     await expect(page.locator('a.tool-card[href="#/tool/compress"]')).toHaveCount(1);
-    await expect(page.locator('.tool-grid .tool-card')).toHaveCount(29);
+    await expect(page.locator('.tool-grid .tool-card')).toHaveCount(32);
   });
 
   test('全部取消收藏 → 空状态引导；恢复默认收藏按钮', async ({ page }) => {
@@ -102,6 +102,6 @@ test.describe('收藏系统', () => {
     // 设置 → 恢复默认收藏
     await page.getByRole('button', { name: '设置' }).click();
     await page.getByRole('button', { name: '恢复默认收藏' }).click();
-    await expect(page.locator('.tool-grid .tool-card')).toHaveCount(29);
+    await expect(page.locator('.tool-grid .tool-card')).toHaveCount(32);
   });
 });

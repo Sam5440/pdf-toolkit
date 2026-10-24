@@ -1,0 +1,11 @@
+<!-- 图片裁剪：红色四角取景框（裁剪线）内含照片内容——橙太阳与青山，取景裁切意象 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <g transform="rotate(-2 24 24)" stroke-width="2.5">
+    <path d="M5 13V5h8" stroke="#EF4444"/>
+    <path d="M35 5h8v8" stroke="#EF4444"/>
+    <path d="M43 35v8h-8" stroke="#EF4444"/>
+    <path d="M13 43H5v-8" stroke="#EF4444"/>
+    <circle cx="18" cy="18" r="3.2" stroke="#F59E0B"/>
+    <path d="M12 34l8-10 6 7 4-4 6 7" stroke="#22C55E"/>
+  </g>
+</svg>

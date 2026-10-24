@@ -1,0 +1,9 @@
+<!-- 图片拼接：四块圆角拼图（青/蓝/橙实心块 + 右下灰色虚线待拼块），网格拼贴意象 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <g transform="rotate(-2 24 24)" stroke-width="2.5">
+    <rect x="6.5" y="6.5" width="16" height="16" rx="2.5" stroke="#14B8A6"/>
+    <rect x="25.5" y="6.5" width="16" height="16" rx="2.5" stroke="#3B82F6"/>
+    <rect x="6.5" y="25.5" width="16" height="16" rx="2.5" stroke="#F59E0B"/>
+    <rect x="25.5" y="25.5" width="16" height="16" rx="2.5" stroke="#64748B" stroke-dasharray="4 3"/>
+  </g>
+</svg>

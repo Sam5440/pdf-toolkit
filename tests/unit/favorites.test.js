@@ -13,28 +13,31 @@ import { TOOLS, GROUPS } from '../../src/tools/registry.js';
 describe('favorites', () => {
   beforeEach(() => resetFavorites());
 
-  it('默认收藏 = 核心工具 + defaultFav 标记工具（15 核心 + 14 个常用扩展工具）', () => {
+  it('默认收藏 = 核心工具 + defaultFav 标记工具（15 核心 + 17 个常用扩展工具）', () => {
     const def = defaultFavoriteIds();
-    expect(def).toHaveLength(29);
+    expect(def).toHaveLength(32);
     for (const id of def) expect(isFavorite(id)).toBe(true);
-    expect(getFavorites().size).toBe(29);
+    expect(getFavorites().size).toBe(32);
     expect(isFavorite('crop')).toBe(true); // 裁剪 PDF 默认收藏
     expect(isFavorite('md2pdf')).toBe(true); // Markdown 转 PDF 默认收藏
     expect(isFavorite('convert')).toBe(true); // 万能格式转换默认收藏
     for (const id of ['qrcode-scan', 'hash-calc', 'crypt', 'imgocr', 'filebed', 'qrcode', 'clipboard-files', 'font-unembed', 'invoice']) {
       expect(isFavorite(id)).toBe(true); // 常用小功能批次 + 实用工具整组默认收藏
     }
+    for (const id of ['img-stitch', 'img-crop', 'img-text']) {
+      expect(isFavorite(id)).toBe(true); // 图片编辑簇高频三件默认收藏
+    }
   });
 
   it('「更多」工具除 defaultFav 外默认全部不收藏', () => {
     const moreTools = TOOLS.filter((t) => isMoreGroup(t.group));
-    expect(moreTools.length).toBe(40);
+    expect(moreTools.length).toBe(45);
     for (const t of moreTools) {
       if (t.defaultFav) continue;
       expect(isFavorite(t.id)).toBe(false);
     }
     expect(moreTools.filter((t) => t.defaultFav).map((t) => t.id)).toEqual(
-      ['crop', 'md2pdf', 'qrcode', 'qrcode-scan', 'hash-calc', 'crypt', 'imgocr', 'filebed', 'image-bed', 'textbed', 'clipboard-files', 'font-unembed', 'invoice', 'convert'],
+      ['crop', 'md2pdf', 'qrcode', 'qrcode-scan', 'hash-calc', 'crypt', 'imgocr', 'filebed', 'image-bed', 'textbed', 'clipboard-files', 'font-unembed', 'invoice', 'convert', 'img-stitch', 'img-crop', 'img-text'],
     );
   });
 
@@ -49,13 +52,13 @@ describe('favorites', () => {
   it('核心工具可取消收藏（首页不再显示的语义）', () => {
     toggleFavorite('compress');
     expect(isFavorite('compress')).toBe(false);
-    expect(getFavorites().size).toBe(28);
+    expect(getFavorites().size).toBe(31);
   });
 
   it('defaultFav 工具也可取消收藏', () => {
     toggleFavorite('md2pdf');
     expect(isFavorite('md2pdf')).toBe(false);
-    expect(getFavorites().size).toBe(28);
+    expect(getFavorites().size).toBe(31);
   });
 
   it('resetFavorites 恢复默认（含全部 defaultFav 工具）', () => {
@@ -71,7 +74,7 @@ describe('favorites', () => {
       expect(isFavorite(id)).toBe(true);
     }
     expect(isFavorite('metaclean')).toBe(false);
-    expect(getFavorites().size).toBe(29);
+    expect(getFavorites().size).toBe(32);
   });
 
   it('isMoreGroup 只认 hiddenOnHome 分组', () => {

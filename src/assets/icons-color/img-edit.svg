@@ -1,0 +1,10 @@
+<!-- 图片调整：蓝色取景面板内两根调色滑杆——青色与橙色滑钮各一，调参意象 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <g transform="rotate(-2 24 24)" stroke-width="2.5">
+    <rect x="6" y="6" width="36" height="36" rx="4" stroke="#3B82F6"/>
+    <line x1="13" y1="20" x2="35" y2="20" stroke="#14B8A6"/>
+    <circle cx="21" cy="20" r="3.5" stroke="#14B8A6"/>
+    <line x1="13" y1="31" x2="35" y2="31" stroke="#F59E0B"/>
+    <circle cx="28" cy="31" r="3.5" stroke="#F59E0B"/>
+  </g>
+</svg>

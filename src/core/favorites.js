@@ -34,6 +34,10 @@ const MIGRATIONS = [
   { key: 'pdftoolkit.favorites.mig-util9', tool: 'invoice' },
   // 万能格式转换（吸收原 20 个转换工具）补进首页
   { key: 'pdftoolkit.favorites.mig-util10', tool: 'convert' },
+  // 图片编辑簇高频三件：拼接 / 裁剪 / 加文字（调整与叠加合并不默认收藏）
+  { key: 'pdftoolkit.favorites.mig-util11', tool: 'img-stitch' },
+  { key: 'pdftoolkit.favorites.mig-util12', tool: 'img-crop' },
+  { key: 'pdftoolkit.favorites.mig-util13', tool: 'img-text' },
 ];
 
 function loadStoredIds() {

@@ -676,6 +676,16 @@ def fake_heic_bytes():
     return b"NOT-A-REAL-HEIC-FILE \x00\x01\x02 invalid payload for failure tests"
 
 
+def solid_png_bytes(size, color):
+    """纯色 PNG（图片编辑簇 e2e/verify 用：尺寸与像素颜色可精确断言）"""
+    from PIL import Image
+
+    im = Image.new("RGB", size, color)
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    return buf.getvalue()
+
+
 def fixture_font_bytes():
     """真实字体夹具（设置 → 外挂字体上传链路用）：复制 public/fonts 内的 Text 子集 TTF"""
     src = Path(__file__).resolve().parent.parent / "public" / "fonts" / "text" / "NotoSansSC-Regular-Text.ttf"
@@ -792,6 +802,9 @@ def main():
         "photo.webp": webp_bytes(),
         "multi2.tiff": multipage_tiff_bytes(),
         "fake.heic": fake_heic_bytes(),
+        # 图片编辑簇：两张不同尺寸纯色图（拼接布局/裁剪/叠加的尺寸与像素采样断言）
+        "red.png": solid_png_bytes((240, 160), (198, 40, 40)),
+        "blue.png": solid_png_bytes((320, 200), (40, 90, 200)),
         # 设置 → 外挂字体：真实 TTF 上传链路
         "testfont.ttf": fixture_font_bytes(),
         # 移除字体嵌入限制：fsType=2 迷你字体 + GBK 名 zip

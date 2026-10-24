@@ -58,5 +58,11 @@ import './more/rasterize.js';
 import './more/repair.js';
 import './more/viewer.js';
 import './more/search.js';
+// 图片编辑簇：拼接 / 裁剪 / 调整 / 加文字 / 叠加合并（纯本地 canvas）
+import './more/img-stitch.js';
+import './more/img-crop.js';
+import './more/img-edit.js';
+import './more/img-text.js';
+import './more/img-merge.js';
 
 export { TOOLS, GROUPS, getTool };

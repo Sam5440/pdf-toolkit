@@ -43,6 +43,8 @@ export const EMOJI = {
   'qrcode-scan': '📲', 'hash-calc': '🧮', crypt: '🗝️', imgocr: '🔠', filebed: '☁️',
   'image-bed': '🖼️', uploads: '🗂️', textbed: '🗒️', 'clipboard-files': '📋',
   'font-unembed': '🔓', codeshot: '📸',
+  // 图片编辑簇
+  'img-stitch': '🎞', 'img-crop': '📐', 'img-edit': '🎛', 'img-text': '🖋', 'img-merge': '🔗',
 };
 
 // 图标别名：某工具无专属 SVG 时复用语义最近的图标

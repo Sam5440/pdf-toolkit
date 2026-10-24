@@ -1,0 +1,8 @@
+<!-- 图片加文字：蓝色图片框内玫红大写 T 字（带衬线脚），底部绿色山峦，题字意象 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <g transform="rotate(-2 24 24)" stroke-width="2.5">
+    <rect x="6" y="6" width="36" height="36" rx="4" stroke="#3B82F6"/>
+    <path d="M15 17h18M24 17v13M20 30h8" stroke="#EC4899"/>
+    <path d="M11 36l7-7 4 4 3-3 5 6" stroke="#22C55E"/>
+  </g>
+</svg>

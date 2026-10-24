@@ -18,6 +18,9 @@ tests/fixtures/out/
 __pycache__/
 *.pyc
 
+# 目检截图（scripts/imgedit-screenshots.mjs 本地生成，不入库）
+docs/screenshots/imgedit/
+
 # 资产下载缓存（scripts/fetch_assets.py 可重建 public/ 下资产）
 *.part
 
