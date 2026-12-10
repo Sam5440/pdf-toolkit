@@ -52,6 +52,7 @@ function openRunner(wf, rerender) {
 
   const pickBtn = button('选择起始文件', 'btn-outline btn-sm', async () => {
     const picked = await pickFiles({ multiple: true, accept: 'application/pdf,.pdf,image/*,.pdf,.jpg,.jpeg,.png,.webp' });
+    if (!picked.length) return;
     files.length = 0;
     files.push(...picked);
     fileLine.textContent = files.length
