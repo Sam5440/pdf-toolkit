@@ -129,7 +129,13 @@ function enhanceSelect(sel) {
     });
     const cur = items[i];
     if (cur && focus) { cur.focus({ preventScroll: true }); }
-    cur?.scrollIntoView?.({ block: 'nearest' });
+    // 不用 scrollIntoView：它会连带滚动页面，触发下面的 scroll 捕获监听把菜单关掉
+    if (cur && pop) {
+      const box = pop.getBoundingClientRect();
+      const rect = cur.getBoundingClientRect();
+      if (rect.top < box.top) pop.scrollTop -= box.top - rect.top;
+      else if (rect.bottom > box.bottom) pop.scrollTop += rect.bottom - box.bottom;
+    }
   }
 
   function pick(v) {
@@ -185,7 +191,11 @@ function enhanceSelect(sel) {
     document.removeEventListener('keydown', onKey);
   }
 
-  function onViewport() { closePop(); }
+  function onViewport(event) {
+    // 菜单内部滚动（长列表/键盘导航）不该关闭菜单，只有外部视口变化才关
+    if (event?.type === 'scroll' && pop && event.target instanceof Node && pop.contains(event.target)) return;
+    closePop();
+  }
 
   function onKey(e) {
     if (!pop) return;
