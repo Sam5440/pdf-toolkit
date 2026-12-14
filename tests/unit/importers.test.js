@@ -88,6 +88,21 @@ describe('parseMarkdown', () => {
 });
 
 describe('parseRtf', () => {
+  it('多字体和嵌套目标组不污染正文', () => {
+    const rtf = String.raw`{\rtf1\ansi{\fonttbl{\f0 Helvetica;}{\f1 Times New Roman;}}{\*\hidden {secret}unused}text}`;
+    expect(parseRtf(rtf).blocks).toEqual([{ type: 'p', text: 'text' }]);
+  });
+
+  it('尊重分组的 uc 设置并跳过指定数量的回退字节', () => {
+    const rtf = String.raw`{\rtf1\ansi\uc1 \u20013?{\uc0 \u22269!}{\uc2 \u20013\'d6\'d0}\u22269?}`;
+    expect(parseRtf(rtf).blocks[0].text).toBe('中国!中国');
+  });
+
+  it('按声明的代码页连续解码中文双字节和西文标点', () => {
+    const rtf = String.raw`{\rtf1\ansi\ansicpg936 \'d6\'d0\'b9\'fa}{\ansicpg1252 \'93OK\'94}`;
+    expect(parseRtf(rtf).blocks[0].text).toBe('中国“OK”');
+  });
+
   it("\\uN 中文、\\'hh 字节、\\par 分段、fonttbl 目的组跳过", () => {
     const rtf = '{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Helvetica;}}\n'
       + '\\f0\\fs24 \\u20013?\\u22269?\\par\n'

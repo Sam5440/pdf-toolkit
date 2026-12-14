@@ -78,66 +78,48 @@ export function parseMarkdown(text) {
 export function parseRtf(bytes) {
   const text = String(bytes ?? '');
   let out = '';
-  let i = 0;
-  let skipGroup = 0;
-  const HEX = '0123456789abcdef';
-  while (i < text.length) {
-    const ch = text[i];
-    if (ch === '{') {
-      // 目的组（fonttbl/colortbl/stylesheet/info/\*）跳过
-      const rest = text.slice(i, i + 30);
-      if (/^\{\\\*|^\{\\fonttbl|^\{\\colortbl|^\{\\stylesheet|^\{\\info|^\{\\themedata/.test(rest)) skipGroup++;
-      i++;
-      continue;
-    }
-    if (ch === '}') { if (skipGroup > 0) skipGroup--; i++; continue; }
-    if (skipGroup > 0) { i++; continue; }
-    if (ch === '\\') {
-      const m = /^\\([a-z]+)(-?\d+)? ?/.exec(text.slice(i));
-      if (m) {
-        const word = m[1];
-        if (word === 'par' || word === 'line' || word === 'sect') out += '\n';
-        else if (word === 'tab') out += '    ';
-        else if (word === 'u') {
-          const cp = Number(m[2]);
-          if (Number.isFinite(cp)) {
-            // 跳过替代字符（\uc1 时跟 1 个字符）
-            const uc = /\\uc(\d+)/.exec(text.slice(0, i))?.[1];
-            const skipN = uc ? Number(uc) : 1;
-            let j = i + m[0].length;
-            // 替代字符可能是 \'hh 或普通字符
-            if (text.slice(j, j + 2) === "\\'") j += 4;
-            else if (skipN > 0) j += skipN;
-            i = j;
-            out += String.fromCodePoint(cp < 0 ? cp + 65536 : cp);
-            continue;
-          }
-        } else if (word === 'uc' || word === 'ansicpg' || word === 'fonttbl' || word === 'f' || word === 'fs' || word === 'b' || word === 'i' || word === 'ul' || word === 'ulnone' || word === 'qc' || word === 'ql' || word === 'qr' || word === 'pard' || word === 'plain' || word === 'rtf' || word === 'deff' || word === 'ansi' || word === 'mac' || word === 'pc' || word === 'pca' || word === 's' || word === 'widctlpar' || word === 'li' || word === 'ri' || word === 'sa' || word === 'sb' || word === 'sl' || word === 'fi' || word === 'tx' || word === 'cell' || word === 'row' || word === 'brdrt' || word === 'brdrb' || word === 'brdrl' || word === 'brdrr') {
-          // 已知控制字，吞掉参数
-        }
-        i += m[0].length;
-        continue;
+  const groups = [];
+  const encodings = { 932: 'shift_jis', 936: 'gb18030', 949: 'euc-kr', 950: 'big5', 65001: 'utf-8' };
+  const hidden = new Set(['fonttbl', 'colortbl', 'stylesheet', 'info', 'themedata', 'pict', 'object', 'listtable']);
+  let state = { skip: false, fallback: 1, decoder: new TextDecoder('windows-1252') };
+  let remaining = 0;
+  const tokens = /\\([a-z]+)(-?\d+)? ?|(?:\\'[\da-fA-F]{2})+|\\(.)|[{}]|[^{}\\\r\n]+/g;
+  for (const [token, word, parameter, symbol] of text.matchAll(tokens)) {
+    if (token === '{') {
+      groups.push(state);
+      state = { ...state };
+      remaining = 0;
+    } else if (token === '}') {
+      state = groups.pop() || state;
+      remaining = 0;
+    } else if (state.skip || symbol === '*' || hidden.has(word)) {
+      state.skip = true;
+    } else if (word || symbol) {
+      if (remaining > 0) { remaining--; continue; }
+      if (word === 'par' || word === 'line' || word === 'sect' || word === 'page') out += '\n';
+      else if (word === 'tab') out += '    ';
+      else if (word === 'uc') state.fallback = Math.max(0, Number(parameter) || 0);
+      else if (word === 'u' && parameter !== undefined) {
+        out += String.fromCharCode(Number(parameter));
+        remaining = state.fallback;
+      } else if (word === 'ansicpg') {
+        try { state.decoder = new TextDecoder(encodings[parameter] || `windows-${parameter}`); }
+        catch { state.decoder = new TextDecoder('windows-1252'); }
+      } else if (symbol === '\\' || symbol === '{' || symbol === '}') out += symbol;
+    } else if (token.startsWith("\\'")) {
+      const length = token.length / 4;
+      const skipped = Math.min(length, remaining);
+      remaining -= skipped;
+      if (skipped === length) continue;
+      const values = new Uint8Array(length - skipped);
+      for (let index = skipped; index < length; index++) {
+        values[index - skipped] = parseInt(token.slice(index * 4 + 2, index * 4 + 4), 16);
       }
-      const hx = /^\\'([0-9a-fA-F]{2})/.exec(text.slice(i));
-      if (hx) {
-        // 单字节：按 cp1252 近似（CJK 文档多为 \uN，此处保底）
-        const b = parseInt(hx[1], 16);
-        if (b >= 128 && b <= 255) {
-          const CP1252_HI = '€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ';
-          out += CP1252_HI[b - 128] ?? String.fromCharCode(b);
-        } else out += String.fromCharCode(b);
-        i += 4;
-        continue;
-      }
-      // 转义符号
-      const esc2 = text[i + 1];
-      if (esc2 === '\\' || esc2 === '{' || esc2 === '}') { out += esc2; i += 2; continue; }
-      i += 2;
-      continue;
+      out += state.decoder.decode(values);
+    } else {
+      out += token.slice(remaining);
+      remaining = Math.max(0, remaining - token.length);
     }
-    if (ch === '\n' || ch === '\r') { i++; continue; }
-    out += ch;
-    i++;
   }
   const lines = out.replace(/\r\n?/g, '\n').split('\n');
   const blocks = [];
