@@ -23,6 +23,8 @@ import { PDFJS_ASSET_OPTS } from '../../core/pdfjs-assets.js';
 import { ensureCNFontFaces } from '../../core/cnfonts.js';
 import { setEngineStatus } from '../../core/wasm-registry.js';
 import { buildOutputName, paramsToken } from '../../core/naming.js';
+import { uid } from '../../core/format.js';
+import { withImageDpi } from '../../core/image-dpi.js';
 
 const PAPER_OPTS = [
   { value: 'a4', label: 'A4' },
@@ -137,22 +139,29 @@ async function getPdfjs() {
 }
 
 /** PDF 字节 → 逐页 canvas 预览（主线程 pdf.js）。返回页数 */
-async function renderPreviewBytes(bytes, pagesBox) {
+async function renderPreviewBytes(bytes, pagesBox, isCurrent) {
   const pdfjs = await getPdfjs();
   ensureCNFontFaces(); // 未嵌入中文 PDF 的字体名回退（后台注册，不阻塞预览）
-  const doc = await pdfjs.getDocument({ data: bytes.slice(), isEvalSupported: false, ...PDFJS_ASSET_OPTS }).promise;
-  pagesBox.replaceChildren();
-  for (let i = 1; i <= doc.numPages; i++) {
-    const page = await doc.getPage(i);
-    const vp = page.getViewport({ scale: 1.1 });
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(vp.width);
-    canvas.height = Math.round(vp.height);
-    canvas.className = 'md-pv-page';
-    await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
-    pagesBox.appendChild(canvas);
+  const loadingTask = pdfjs.getDocument({ data: bytes.slice(), isEvalSupported: false, ...PDFJS_ASSET_OPTS });
+  try {
+    const doc = await loadingTask.promise;
+    if (!isCurrent()) return;
+    pagesBox.replaceChildren();
+    for (let pageNo = 1; pageNo <= doc.numPages; pageNo++) {
+      const page = await doc.getPage(pageNo);
+      const viewport = page.getViewport({ scale: 1.1 });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(viewport.width);
+      canvas.height = Math.round(viewport.height);
+      canvas.className = 'md-pv-page';
+      await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+      if (!isCurrent()) return;
+      pagesBox.appendChild(canvas);
+    }
+    return doc.numPages;
+  } finally {
+    await loadingTask.destroy();
   }
-  return doc.numPages;
 }
 
 /** 打印排版 CSS（镜像 .mdx-paper 排版基因 + @page） */
@@ -443,12 +452,15 @@ registerTool({
 
     // ---- 预览模式 ----
     let previewMode = 'html'; // 'html' | 'layout'
-    function setPreviewMode(mode) {
+    function setPreviewMode(mode, schedule = true) {
+      clearTimeout(pvTimer);
+      pvSeq++;
       previewMode = mode;
       pvDoc.style.display = mode === 'html' ? '' : 'none';
       pvPages.style.display = mode === 'html' ? 'none' : '';
       tabHtml.className = mode === 'html' ? 'btn-primary btn-xs' : 'btn-ghost btn-xs';
       tabPdf.className = mode === 'layout' ? 'btn-primary btn-xs' : 'btn-ghost btn-xs';
+      if (!schedule) return;
       if (mode === 'html') schedulePreview(50);
       else if (ta.value.trim()) schedulePdfPreview(50);
       else pvStatus.textContent = '待输入';
@@ -502,7 +514,6 @@ registerTool({
       const fontSize = Number(sizeSel.value) || 11;
       const baseName = state.name.replace(/\.(md|markdown)$/i, '') || '文档';
       setP(15, '解析 Markdown…');
-      const bytesIn = new TextEncoder().encode(text);
       let blocks, warnings = [], docTitle = baseName, richCount = 0;
       if (rich) {
         const parsed = parseMarkdownRich(text);
@@ -512,9 +523,15 @@ registerTool({
         blocks = rendered.blocks;
         warnings = [...parsed.warnings, ...rendered.warnings];
         docTitle = parsed.title || baseName;
-        richCount = blocks.filter((b) => b.type === 'img' && b.b64).length;
+        richCount = blocks.reduce((count, block) => {
+          const imageCount = (segments) => segments?.filter((segment) => segment.b64).length ?? 0;
+          return count + Number(block.type === 'img' && !!block.b64)
+            + imageCount(block.segs)
+            + (block.type === 'table' ? (block.rows ?? []).reduce((rowCount, row) => rowCount
+              + row.reduce((cellCount, cell) => cellCount + imageCount(Array.isArray(cell) ? cell : null), 0), 0) : 0);
+        }, 0);
       } else {
-        blocks = parseToBlocks(state.name, bytesIn).blocks;
+        blocks = parseToBlocks(state.name, new TextEncoder().encode(text)).blocks;
         if (!blocks.length) throw new Error('没有可排版的内容');
       }
       const res = await run('text.toPdf', {
@@ -585,9 +602,9 @@ registerTool({
             pvStatus.textContent = '版式预览仅支持内置 PDF 引擎（当前组合转换后展示）';
             return;
           }
-          const { res } = await buildPdf(text, () => {});
+          const { res } = await buildPdf(text, () => {}, { tray: false });
           if (seq !== pvSeq || previewMode !== 'layout') return;
-          const pages = await renderPreviewBytes(res.artifacts[0].bytes, pvPages);
+          const pages = await renderPreviewBytes(res.artifacts[0].bytes, pvPages, () => seq === pvSeq);
           if (seq !== pvSeq) return;
           pvStatus.textContent = `共 ${pages} 页 · ${fmtTime(Date.now())}`;
         } catch (e) {
@@ -599,14 +616,21 @@ registerTool({
     }
 
     async function renderLatest(bytes, pages) {
-      pvSeq++;
-      setPreviewMode('layout');
-      const n = await renderPreviewBytes(bytes, pvPages);
-      pvStatus.textContent = `共 ${pages || n} 页 · ${fmtTime(Date.now())}`;
+      setPreviewMode('layout', false);
+      const seq = pvSeq;
+      try {
+        const count = await renderPreviewBytes(bytes, pvPages, () => seq === pvSeq);
+        if (seq === pvSeq) pvStatus.textContent = `共 ${pages || count} 页 · ${fmtTime(Date.now())}`;
+      } catch (error) {
+        if (seq === pvSeq) pvStatus.textContent = `预览失败：${error.message}`;
+      }
     }
 
     // ---- 长图拼接：逐页图片纵向合并（白底、页间留白；超出画布上限给可操作报错） ----
-    async function stitchPagesToLongImage(pageArts, name) {
+    async function stitchPagesToLongImage(pageArts, baseName, format, dpi) {
+      const mime = `image/${format}`;
+      const name = `${baseName}.${format === 'jpeg' ? 'jpg' : 'png'}`;
+      if (pageArts.length === 1 && pageArts[0].mime === mime) return { ...pageArts[0], name };
       const urls = pageArts.map((a) => URL.createObjectURL(new Blob([a.bytes], { type: a.mime || 'image/png' })));
       try {
         const imgs = [];
@@ -631,8 +655,9 @@ registerTool({
           ctx.drawImage(img, Math.round((w - img.naturalWidth) / 2), y);
           y += img.naturalHeight + gap;
         }
-        const blob = await new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('canvas.toBlob 失败'))), 'image/png'));
-        return { name, mime: 'image/png', bytes: new Uint8Array(await blob.arrayBuffer()) };
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, mime, 0.92));
+        if (blob?.type !== mime) throw new Error('长图编码失败，请降低 DPI 或改用「每页一张」');
+        return { name, mime, bytes: withImageDpi(new Uint8Array(await blob.arrayBuffer()), dpi) };
       } finally {
         urls.forEach((u) => URL.revokeObjectURL(u));
       }
@@ -677,6 +702,7 @@ registerTool({
         setP(10, '准备引擎…');
         const { bytes } = await pandocToDocx(text, { onStage: (s) => setP(35, s) });
         const art = { name: `${buildOutputName({ name: baseName, op: 'Markdown转Word', params: paramsToken({ engine: 'pandoc' }) })}.docx`, bytes, mime: DOCX_MIME };
+        addResultArtifacts([art]);
         resultBox.appendChild(resultCard({
           arts: [art],
           summary: { 引擎: 'Pandoc 高保真', 格式: 'Word .docx' },
@@ -698,16 +724,16 @@ registerTool({
         setP(80, '栅格化为图片…');
         const pdfBytes = res.artifacts[0].bytes;
         const pdfFile = new File([pdfBytes], `${baseName}.pdf`, { type: 'application/pdf' });
-        const pseudo = { id: 'md2img_src', name: pdfFile.name, size: pdfFile.size, file: pdfFile };
+        const pseudo = { id: uid('md2img'), name: pdfFile.name, size: pdfFile.size, file: pdfFile };
         const r2 = await run('pdf.toImages', {
-          docId: pseudo.id, pages: 'all', dpi, format: imgFmt, quality: 0.92, bg: '#ffffff',
+          docId: pseudo.id, pages: 'all', dpi, format: longMode && res.summary.pages > 1 ? 'png' : imgFmt, quality: 0.92, bg: '#ffffff',
         }, { tray: false }, new Map([[pseudo.id, pseudo]]));
         const token = paramsToken({ dpi, fmt: imgFmt, mode: longMode ? 'long' : 'pages' });
         let arts = r2.artifacts;
         if (longMode) {
           arts = [await stitchPagesToLongImage(
             r2.artifacts,
-            `${buildOutputName({ name: baseName, op: 'Markdown转图片', params: token })}.png`,
+            buildOutputName({ name: baseName, op: 'Markdown转图片', params: token }), imgFmt, dpi,
           )];
         }
         addResultArtifacts(arts); // 中间 PDF 不入架，最终图片入架对齐其他分支
@@ -729,9 +755,10 @@ registerTool({
       if (fmt === 'docx') {
         setP(15, '解析 Markdown…');
         const { bytes, warnings, richCount } = await markdownToDocx(text, {
-          fontSize, paper: paperSel.value, name: baseName,
+          fontSize, paper: paperSel.value, name: baseName, rich: richCb._input.checked,
         });
         const art = { name: `${buildOutputName({ name: baseName, op: 'Markdown转Word', params: paramsToken({ engine: 'builtin', paper: paperSel.value }) })}.docx`, bytes, mime: DOCX_MIME };
+        addResultArtifacts([art]);
         resultBox.appendChild(resultCard({
           arts: [art],
           summary: { 引擎: '内置轻量', 图形公式: richCount, 格式: 'Word .docx' },

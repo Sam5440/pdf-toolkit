@@ -131,6 +131,19 @@ describe('mddocx: markdownToDocx', () => {
     await expect(markdownToDocx('   \n', {})).rejects.toThrow('没有可排版的内容');
   });
 
+  it('正文剔除 XML 1.0 不允许的控制符，中文与符号正常转义', async () => {
+    const { bytes } = await markdownToDocx('中文\u0000\u000b\u001f & 结束');
+    const { text } = await unpack(bytes);
+    expect(text('word/document.xml')).toContain('中文 &amp; 结束');
+  });
+
+  it('关闭富渲染时保留公式原文，不调用图形渲染器', async () => {
+    const { bytes, warnings } = await markdownToDocx('混排 $E=mc^2$\n\n$$x+y$$', { rich: false });
+    const { text } = await unpack(bytes);
+    expect(text('word/document.xml')).toContain('$$x+y$$');
+    expect(warnings).toEqual([]);
+  });
+
   it('zip 结构可被 fflate 原样读回（roundtrip）', async () => {
     const { bytes } = await markdownToDocx('# 回环\n\n段落\n', { fontSize: 11 });
     const round = zipSync({ 'a.docx': new Uint8Array(bytes) });

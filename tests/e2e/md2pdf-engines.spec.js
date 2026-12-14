@@ -20,9 +20,15 @@ test.describe('md2pdf · WASM 引擎', () => {
     test.setTimeout(300_000); // 28MB wasm + 字体首次加载 + Haskell RTS 初始化
     await openTool(page, 'md2pdf');
     await upload(page, ['rich.md'], false);
+    let fontRequests = 0;
+    await page.route('**/fonts/typst/DejaVuSansMono-Bold.ttf', (route) => {
+      fontRequests++;
+      return fontRequests === 1 ? route.abort('connectionreset') : route.continue();
+    });
     await page.locator('select').first().selectOption('pdf');
     await page.locator('select').nth(1).selectOption('typst');
     await page.getByRole('button', { name: '开始转换' }).click();
+    await expect.poll(() => fontRequests, { timeout: 30_000 }).toBeGreaterThan(1);
     await expect(page.getByText('处理完成')).toBeVisible({ timeout: 280_000 });
     const p = await saveDownload(page, '下载', 'md2pdf-typst-out.pdf');
     const buf = fs.readFileSync(p);

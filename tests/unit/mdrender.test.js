@@ -69,6 +69,25 @@ describe('splitInlineMath', () => {
 });
 
 describe('parseMarkdownRich', () => {
+  it('行内代码保留公式定界符，富文本之间保留空格', () => {
+    const { blocks } = parseMarkdownRich('**示例** `$x$` **结束**');
+    expect(blocks[0].segs).toEqual([
+      { t: 'b', v: '示例' }, { t: 's', v: ' ' }, { t: 'c', v: '$x$' },
+      { t: 's', v: ' ' }, { t: 'b', v: '结束' },
+    ]);
+  });
+
+  it.each(['$$', '\\['])('未闭合的 %s 后仍保留剩余正文', (delimiter) => {
+    const { blocks } = parseMarkdownRich(`前文\n\n${delimiter} 未完成\n\n## 后文\n\n正文`);
+    expect(blocks.at(-2)).toEqual({ type: 'h2', text: '后文' });
+    expect(blocks.at(-1)).toEqual({ type: 'p', text: '正文' });
+  });
+
+  it('有序列表保留起始编号，任务列表保留勾选状态', () => {
+    const { blocks } = parseMarkdownRich('4. 甲\n5. 乙\n\n- [ ] 待办\n- [x] 完成');
+    expect(blocks.map((block) => block.marker)).toEqual(['4.', '5.', '[ ]', '[x]']);
+  });
+
   it('标题层级映射：depth≥4 收敛为 h3；title 取首个 h1', () => {
     const { title, blocks, warnings } = parseMarkdownRich('# 一级\n## 二级\n### 三级\n#### 四级\n\n普通段落');
     expect(warnings).toEqual([]);
@@ -192,6 +211,14 @@ describe('parseMarkdownRich', () => {
       { t: 'c', v: '码' },
       { t: 's', v: ' 与 ' },
       { t: 'b', v: '粗' },
+    ]);
+  });
+
+  it('表格单元格区分公式与公式源码代码', () => {
+    const { blocks } = parseMarkdownRich('| 数学 | 源码 |\n|---|---|\n| $x^2$ | `$x^2$` |');
+    expect(blocks[0].rows[1]).toEqual([
+      [{ t: 'm', tex: 'x^2' }],
+      [{ t: 'c', v: '$x^2$' }],
     ]);
   });
 

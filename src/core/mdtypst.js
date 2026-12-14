@@ -42,13 +42,26 @@ async function loadUserFontData() {
 
 const fontSigOf = (fonts) => fonts.map((f) => `${f.id}:${f.bytes.byteLength}`).join('|');
 
+async function fetchTypstFont(url) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return new Uint8Array(await response.arrayBuffer());
+    } catch (error) {
+      if (attempt >= 2) throw new Error(`Typst 字体 ${url.split('/').pop()} 加载失败，请稍后重试（${error.message}）`);
+      await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
+    }
+  }
+}
+
 async function ensureTypst(onStage) {
   if (initDone) return;
   if (!initPromise) {
     setEngineStatus('typst', 'loading', '准备下载…');
-    const userFonts = await loadUserFontData();
-    initFontSig = fontSigOf(userFonts);
     initPromise = (async () => {
+      const userFonts = await loadUserFontData();
+      initFontSig = fontSigOf(userFonts);
       // wasm 经 asset-cache 持久化到 Cache Storage：下载一次，之后零网络（含离线）。
       // 404 同样重试——vite build 清空 dist 的数秒窗口内会短暂 404，别误报"文件缺失"。
       const wasmBytes = await fetchEngineAsset(engineUrl('typst_ts_web_compiler_bg.wasm'), {
@@ -64,20 +77,19 @@ async function ensureTypst(onStage) {
       const initStage = '初始化 Typst 编译器…';
       onStage?.(initStage);
       setEngineStatus('typst', 'loading', initStage);
+      const fontData = await Promise.all([
+        'text/NotoSansSC-Regular-Text.ttf',
+        'text/NotoSansSC-Bold-Text.ttf',
+        'typst/NewCMMath-Regular.otf',
+        'typst/NewCMMath-Book.otf',
+        'typst/DejaVuSansMono.ttf',
+        'typst/DejaVuSansMono-Bold.ttf',
+      ].map((path) => fetchTypstFont(fontUrl(path))));
       $typst.setCompilerInitOptions({
         getModule: () => wasmBytes,
         beforeBuild: [
           disableDefaultFontAssets(), // 禁 jsdelivr 远程字体（离线）
-          loadFonts([
-            fontUrl('text/NotoSansSC-Regular-Text.ttf'),
-            fontUrl('text/NotoSansSC-Bold-Text.ttf'),
-            fontUrl('typst/NewCMMath-Regular.otf'),
-            fontUrl('typst/NewCMMath-Book.otf'),
-            fontUrl('typst/DejaVuSansMono.ttf'),
-            fontUrl('typst/DejaVuSansMono-Bold.ttf'),
-            // 外挂字体（设置面板上传/远程订阅）：字节直接注入字体池
-            ...userFonts.map((f) => f.bytes),
-          ]),
+          loadFonts([...fontData, ...userFonts.map((font) => font.bytes)]),
         ],
       });
       // 触发一次极小编译完成全部惰性初始化（wasm + 字体）

@@ -67,6 +67,19 @@ test.describe('md2pdf · 数学公式括号定界符', () => {
     expect([...buf.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   });
 
+  test('转图片（合并长图）：JPEG 格式与文件内容一致', async ({ page }) => {
+    await openTool(page, 'md2pdf');
+    await page.locator('[data-md-text]').fill('# 中文标题\n\n正文内容\n\n'.repeat(14));
+    await page.locator('select').first().selectOption('png');
+    await page.locator('select', { hasText: 'JPEG（体积小）' }).selectOption('jpeg');
+    await page.locator('select', { hasText: '合并为一张长图' }).selectOption('long');
+    await page.getByRole('button', { name: '开始转换' }).click();
+    await expect(page.getByText('处理完成')).toBeVisible({ timeout: 90_000 });
+    const image = await saveDownload(page, '下载', 'md2img-long.jpg');
+    expect([...fs.readFileSync(image).subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
+    await expect(page.locator('.result-artifact .ra-name')).toHaveText(/\.jpe?g$/i);
+  });
+
   test('转图片（合并长图）：单张 PNG 产物', async ({ page }) => {
     test.setTimeout(150_000);
     await openTool(page, 'md2pdf');

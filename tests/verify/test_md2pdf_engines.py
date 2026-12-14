@@ -67,6 +67,39 @@ def test_builtin_docx_structure():
     assert "Word 引擎测试" in text
     assert "粗体" in text
     assert b"<w:tbl>" in xml and b"<w:tblHeader/>" in xml
+    from PIL import Image
+
+    root = ET.fromstring(xml)
+    assert len(root.findall(f".//{W_NS}drawing")) == 4
+    assert root.find(f".//{W_NS}tbl//{W_NS}drawing") is not None
+    targets = {rel.attrib["Id"]: rel.attrib["Target"] for rel in ET.fromstring(zf.read("word/_rels/document.xml.rels"))}
+    blips = root.findall(".//{http://schemas.openxmlformats.org/drawingml/2006/main}blip")
+    assert len(blips) == 4
+    for blip in blips:
+        embed = blip.attrib["{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed"]
+        with Image.open(io.BytesIO(zf.read(f"word/{targets[embed]}"))) as image:
+            assert image.format == "PNG"
+            assert image.getbbox() is not None
+
+
+def test_builtin_table_math_pdf():
+    import fitz
+
+    with fitz.open(find_artifact("md2pdf-table-math.pdf")) as document:
+        assert len(document[0].get_image_info()) == 1
+        text = document[0].get_text()
+        assert "公式" in text and "源码" in text
+        assert "$x^2$" in text.replace("\n", "")
+
+
+def test_builtin_long_jpeg():
+    from PIL import Image
+
+    with Image.open(find_artifact("md2img-long.jpg")) as image:
+        assert image.format == "JPEG"
+        assert image.info.get("dpi") == (150, 150)
+        assert image.height > 2 * image.width
+        image.verify()
 
 
 # ------------------------------------------------------------- Pandoc docx

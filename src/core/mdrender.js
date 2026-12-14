@@ -226,7 +226,7 @@ function stashMathSpans(src) {
         const end = line.indexOf('\\]', i + 2);
         if (end !== -1 && end > i + 2) { res += placeholder(line.slice(i, end + 2)); i = end + 2; continue; }
         bracketOpen = true; // 同行无闭合 → 跨行 \[...\] display 数学
-        bracketBuf = line.slice(i + 2);
+        bracketBuf = `${line.slice(i + 2)}\n`;
         brokeDisplay = true;
         break;
       }
@@ -234,7 +234,7 @@ function stashMathSpans(src) {
         const end = line.indexOf('$$', i + 2);
         if (end !== -1 && end > i + 2) { res += placeholder(line.slice(i, end + 2)); i = end + 2; continue; }
         displayOpen = true; // 同行无闭合 → 跨行 display 数学
-        displayBuf = line.slice(i + 2);
+        displayBuf = `${line.slice(i + 2)}\n`;
         brokeDisplay = true;
         break;
       }
@@ -247,6 +247,10 @@ function stashMathSpans(src) {
     }
     outLines.push(res);
     if (brokeDisplay) outLines.push(''); // display 起始行：占位符稍后追加到末行
+  }
+  if (bracketOpen || displayOpen) {
+    outLines.pop();
+    outLines[outLines.length - 1] += bracketOpen ? `\\[${bracketBuf}` : `$$${displayBuf}`;
   }
   return { text: outLines.join('\n'), stash };
 }
@@ -296,7 +300,7 @@ export function parseMarkdownRich(text) {
           break;
         }
         case 'em': case 'del': case 'link': out.push(...inlineSegsRaw(tk.tokens, imgs)); break;
-        case 'codespan': out.push({ t: 'c', v: tk.text ?? '' }); break;
+        case 'codespan': out.push({ t: 'c', v: restoreMathStash(tk.text, stash) }); break;
         case 'br': pushSplit(out, '\n'); break;
         case 'image': imgs?.push(tk); break;
         case 'html': if (/<br\s*\/?>/i.test(tk.raw ?? tk.text ?? '')) pushSplit(out, '\n'); break;
@@ -322,15 +326,14 @@ export function parseMarkdownRich(text) {
 
   /** 段落/标题/列表项/引用通用入队：仅纯文字 → text 形式（向后兼容），否则 segs 形式 */
   const pushSegBlock = (type, segs, extra) => {
-    const cleaned = segs.filter((sg) => sg.t !== 's' || /\S/.test(sg.v) || /\n/.test(sg.v));
-    if (!cleaned.length) return;
-    if (cleaned.every((sg) => sg.t === 's')) {
-      const t = cleaned.map((sg) => sg.v).join('').replace(/\s+\n/g, '\n');
+    if (!segs.length) return;
+    if (segs.every((sg) => sg.t === 's')) {
+      const t = segs.map((sg) => sg.v).join('').replace(/\s+\n/g, '\n');
       if (!t.trim()) return;
       blocks.push({ type, text: t, ...extra });
       return;
     }
-    blocks.push({ type, segs: cleaned, ...extra });
+    blocks.push({ type, segs, ...extra });
   };
 
   const pushImage = (im) => {
@@ -357,9 +360,8 @@ export function parseMarkdownRich(text) {
 
   /** 列表：嵌套扁平化，level 从 0 起；无序 marker 按层级 •/◦/▪，有序 '1.'/'2.'… */
   const walkList = (token, level) => {
-    let n = 0;
+    let ordinal = token.start ?? 1;
     for (const item of token.items ?? []) {
-      n += 1;
       const parts = [];
       for (const tk of item.tokens ?? []) {
         if (tk.type === 'list') continue; // 嵌套列表单独递归
@@ -369,7 +371,8 @@ export function parseMarkdownRich(text) {
           if (segsPlain(segs).trim()) parts.push(...segs);
         }
       }
-      const marker = token.ordered ? `${n}.` : LIST_MARKERS[Math.min(level, LIST_MARKERS.length - 1)];
+      const marker = token.ordered ? `${ordinal++}.` : item.task
+        ? (item.checked ? '[x]' : '[ ]') : LIST_MARKERS[Math.min(level, LIST_MARKERS.length - 1)];
       pushSegBlock('li', parts, { level, marker });
       for (const tk of item.tokens ?? []) {
         if (tk.type === 'list') walkList(tk, level + 1);
@@ -418,7 +421,7 @@ export function parseMarkdownRich(text) {
       case 'table': {
         const cellSegs = (c) => (c && typeof c === 'object' ? inlineSegs(c.tokens ?? [], null) : [{ t: 's', v: String(c ?? '') }]);
         const cellValue = (c) => {
-          const segs = cellSegs(c).filter((sg) => sg.t !== 's' || /\S/.test(sg.v) || /\n/.test(sg.v));
+          const segs = cellSegs(c);
           if (!segs.length) return '';
           if (segs.every((sg) => sg.t === 's')) return segs.map((sg) => sg.v).join('');
           return segs; // 含粗体/行内代码/数学 → 富段（引擎按段渲染）
@@ -794,10 +797,21 @@ async function renderImgBlock(b, fontSize) {
 export async function renderRichBlocks(blocks, { fontSize = 11 } = {}) {
   const warnings = [];
   const out = [];
-  /** 表格单元格：字符串/富段 → 富段（数学 + emoji 已栅格化） */
-  const renderCell = async (cell) => {
-    const segs = typeof cell === 'string' ? [{ t: 's', v: cell }] : cell;
-    if (!Array.isArray(segs)) return cell;
+  const formulas = new Map();
+  const renderSegments = async (source) => {
+    const segs = [];
+    for (const seg of source) {
+      if (seg.t !== 'm') { segs.push(seg); continue; }
+      try {
+        if (!formulas.has(seg.tex)) {
+          formulas.set(seg.tex, await katexPng(seg.tex, { fontSizePt: fontSize, inline: true }));
+        }
+        segs.push({ ...seg, ...formulas.get(seg.tex) });
+      } catch (err) {
+        warnings.push(`[公式渲染失败: ${err?.message || err}]`);
+        segs.push({ t: 's', v: `$${seg.tex}$` });
+      }
+    }
     const withEmoji = await renderEmojiSegs(segs, fontSize, warnings);
     return withEmoji ?? segs;
   };
@@ -808,23 +822,20 @@ export async function renderRichBlocks(blocks, { fontSize = 11 } = {}) {
         continue;
       }
       if (b.type === 'table') {
-        out.push({ ...b, rows: await Promise.all((b.rows ?? []).map((r) => Promise.all(r.map(renderCell)))) });
+        const rows = [];
+        for (const row of b.rows ?? []) {
+          const cells = [];
+          for (const cell of row) {
+            const segments = typeof cell === 'string' ? [{ t: 's', v: cell }] : cell;
+            cells.push(Array.isArray(segments) ? await renderSegments(segments) : cell);
+          }
+          rows.push(cells);
+        }
+        out.push({ ...b, rows });
         continue;
       }
       if (Array.isArray(b.segs)) {
-        const segs = [];
-        for (const seg of b.segs) {
-          if (seg.t !== 'm') { segs.push(seg); continue; }
-          try {
-            const png = await katexPng(seg.tex, { displayMode: false, fontSizePt: fontSize, inline: true });
-            segs.push({ t: 'm', tex: seg.tex, b64: png.b64, wPt: png.wPt, hPt: png.hPt, baselinePt: png.baselinePt });
-          } catch (err) {
-            warnings.push(`[公式渲染失败: ${err?.message || err}]`);
-            segs.push({ t: 's', v: `$${seg.tex}$` });
-          }
-        }
-        const withEmoji = await renderEmojiSegs(segs, fontSize, warnings);
-        out.push({ ...b, segs: withEmoji ?? segs });
+        out.push({ ...b, segs: await renderSegments(b.segs) });
         continue;
       }
       if (typeof b.text === 'string') {

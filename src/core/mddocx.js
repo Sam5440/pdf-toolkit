@@ -8,11 +8,13 @@
 // 列表用 parser 预计算的 marker 文本 + 悬挂缩进（与 PDF 版式一致，且天然避免多列表续号问题）。
 import { zipSync, strToU8 } from 'fflate';
 import { parseMarkdownRich, renderRichBlocks } from './mdrender.js';
+import { parseMarkdown } from './importers.js';
 
 const XMLNS_W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const EMU_PER_PT = 12700;
 
 const esc = (s) => String(s ?? '')
+  .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/gu, '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 
@@ -24,8 +26,10 @@ const onOff = (tag, on) => (on ? `<w:${tag}/>` : '');
 
 /** 段落内 run 构建器上下文 */
 class Ctx {
-  constructor() {
-    this.media = [];        // {name, bytes}
+  constructor(paperSize) {
+    this.maxWidth = (paperSize.w - 1920) / 20;
+    this.maxHeight = (paperSize.h - 1920) / 20;
+    this.media = new Map();
     this.relEntries = [];   // {id, target}
     this.relSeq = 0;
     this.picSeq = 0;
@@ -37,19 +41,18 @@ class Ctx {
     return id;
   }
 
-  /** 行内图片 run（b64 data URL → media 文件）。返回 '' 表示嵌入失败由调用方降级 */
-  imageRun(b64, wPt, hPt) {
-    const m = /^data:image\/(png|jpeg|jpg|gif);base64,(.+)$/i.exec(String(b64 ?? ''));
-    if (!m) return '';
-    const ext = m[1].toLowerCase() === 'jpg' ? 'jpeg' : m[1].toLowerCase();
-    let bytes;
-    try { bytes = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0)); } catch { return ''; }
-    const name = `image${this.media.length + 1}.${ext === 'jpeg' ? 'jpeg' : ext}`;
-    this.media.push({ name, bytes });
-    const rid = this.relFor(name);
+  imageRun(b64, wPt, hPt, maxWidth = this.maxWidth) {
+    if (!b64 || !(wPt > 0 && hPt > 0)) return '';
+    if (!this.media.has(b64)) {
+      const name = `image${this.media.size + 1}.png`;
+      const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(b64) : Uint8Array.from(atob(b64), (char) => char.charCodeAt(0));
+      this.media.set(b64, { name, bytes, rid: this.relFor(name) });
+    }
+    const { name, rid } = this.media.get(b64);
     const id = ++this.picSeq;
-    const cx = pt2emu(Math.max(1, wPt));
-    const cy = pt2emu(Math.max(1, hPt));
+    const scale = Math.min(1, maxWidth / wPt, this.maxHeight / hPt);
+    const cx = pt2emu(Math.max(1, wPt * scale));
+    const cy = pt2emu(Math.max(1, hPt * scale));
     return `<w:r><w:rPr><w:noProof/></w:rPr><w:drawing>`
       + `<wp:inline distT="0" distB="0" distL="0" distR="0">`
       + `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>`
@@ -67,11 +70,11 @@ class Ctx {
 }
 
 /** 富段（s/b/c/m/e）→ run XML 序列。rPrBase: 额外 rPr（颜色等） */
-function segsToRuns(ctx, segs, { fontSize, rPrBase = '', mono = false } = {}) {
+function segsToRuns(ctx, segs, { fontSize, rPrBase = '', mono = false, maxWidth } = {}) {
   const out = [];
   for (const seg of segs ?? []) {
     if (seg.t === 'e' || (seg.t === 'm' && seg.b64)) {
-      const run = ctx.imageRun(seg.b64, seg.wPt, seg.hPt);
+      const run = ctx.imageRun(seg.b64, seg.wPt, seg.hPt, maxWidth);
       if (run) { out.push(run); continue; }
       out.push(`<w:r><w:t xml:space="preserve">${esc(seg.t === 'm' ? `$${seg.tex}$` : '[图]')}</w:t></w:r>`);
       continue;
@@ -167,6 +170,10 @@ function buildBody(ctx, blocks, { fontSize }) {
         ));
         break;
       case 'code': {
+        if (b.segs) {
+          parts.push(para(segsToRuns(ctx, b.segs, { fontSize, mono: true }), spacingPPr({ lh: 1.45 })));
+          break;
+        }
         // mdhl 高亮：tokens 按 \n 断行逐 token 着色；无 tokens 回退整块纯文本
         const lines = Array.isArray(b.tokens)
           ? tokenLines(b.tokens)
@@ -205,11 +212,12 @@ function buildTable(ctx, parts, b, fontSize) {
     + `<w:tblCellMar><w:top w:w="57" w:type="dxa"/><w:left w:w="113" w:type="dxa"/><w:bottom w:w="57" w:type="dxa"/><w:right w:w="113" w:type="dxa"/></w:tblCellMar></w:tblPr>`];
   rows.forEach((row, ri) => {
     const head = ri === 0;
+    const maxWidth = Math.max(1, ctx.maxWidth / row.length - 12);
     const cells = row.map((cell) => {
       const segs = Array.isArray(cell) ? cell : [{ t: 's', v: String(cell ?? '') }];
       const rPr = head ? '<w:b/>' : '';
       return `<w:tc><w:tcPr><w:tcW w:w="0" w:type="auto"/>${head ? '<w:shd w:val="clear" w:color="auto" w:fill="F0F0F0"/>' : ''}</w:tcPr>`
-        + para(segsToRuns(ctx, segs, { fontSize, rPrBase: rPr }), spacingPPr({ before: 1, after: 1, lh: 1.4 }))
+        + para(segsToRuns(ctx, segs, { fontSize, rPrBase: rPr, maxWidth }), spacingPPr({ before: 1, after: 1, lh: 1.4 }))
         + `</w:tc>`;
     });
     xml.push(`<w:tr>${head ? '<w:trPr><w:tblHeader/></w:trPr>' : ''}${cells.join('')}</w:tr>`);
@@ -238,15 +246,22 @@ export async function markdownToDocx(text, {
   fontSize = 11,
   paper = 'a4',
   name = '文档',
+  rich = true,
 } = {}) {
-  const parsed = parseMarkdownRich(text);
+  const parsed = rich ? parseMarkdownRich(text) : parseMarkdown(text);
   if (!parsed.blocks.length) throw new Error('没有可排版的内容');
-  const { blocks, warnings } = await renderRichBlocks(parsed.blocks, { fontSize });
+  const { blocks, warnings = [] } = rich ? await renderRichBlocks(parsed.blocks, { fontSize }) : parsed;
   const title = parsed.title || name;
 
-  const ctx = new Ctx();
+  const paperSz = paper === 'letter'
+    ? { w: 12240, h: 15840 }
+    : paper === 'a5' ? { w: 8391, h: 11906 }
+      : paper === 'a3' ? { w: 16838, h: 23811 }
+        : paper === 'legal' ? { w: 12240, h: 20160 }
+          : { w: 11906, h: 16838 };
+  const ctx = new Ctx(paperSz);
   const body = buildBody(ctx, blocks, { fontSize });
-  const mediaEntries = Object.fromEntries(ctx.media.map((m) => [`word/${m.name}`, m.bytes]));
+  const mediaEntries = Object.fromEntries(Array.from(ctx.media.values(), ({ name, bytes }) => [`word/media/${name}`, [bytes, { level: 0 }]]));
 
   const relXml = ctx.relEntries.map((r) =>
     `<Relationship Id="${r.id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${r.target}"/>`).join('');
@@ -261,13 +276,6 @@ export async function markdownToDocx(text, {
 <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
 <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
 </Types>`;
-
-  const paperSz = paper === 'letter'
-    ? { w: 12240, h: 15840 }
-    : paper === 'a5' ? { w: 8391, h: 11906 }
-      : paper === 'a3' ? { w: 16838, h: 23811 }
-        : paper === 'legal' ? { w: 12240, h: 20160 }
-          : { w: 11906, h: 16838 }; // a4
 
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="${XMLNS_W}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">
@@ -299,6 +307,5 @@ export async function markdownToDocx(text, {
     ...mediaEntries,
   });
 
-  const richCount = blocks.filter((b) => b.type === 'img').length;
-  return { bytes: zip, warnings, title, richCount };
+  return { bytes: zip, warnings: [...(parsed.warnings ?? []), ...warnings], title, richCount: ctx.picSeq };
 }

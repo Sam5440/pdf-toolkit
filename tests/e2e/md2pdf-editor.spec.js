@@ -21,6 +21,7 @@ test.describe('md2pdf 在线编辑器', () => {
     await toLayoutPreview(page);
     await expect(page.locator('[data-md-pv-pages] canvas').first()).toBeVisible({ timeout: 60_000 });
     await expect(page.locator('[data-md-pv-status]')).toContainText('共 1 页');
+    await expect(page.locator('.tray-rail [data-tray-item]')).toHaveCount(0);
     // 暂存指示
     await expect(page.locator('[data-md-draft-state]')).toContainText('已暂存');
     // 刷新后草稿还原（内容 + 暂存时间 + 版式预览模式）
@@ -71,11 +72,25 @@ test.describe('md2pdf 在线编辑器', () => {
   test('多引擎：内置引擎转 Word(.docx) 产出合法包', async ({ page }) => {
     await openTool(page, 'md2pdf');
     const ta = page.locator('[data-md-text]');
-    await ta.fill('# Word 引擎测试\n\n含 **粗体** 与表格。\n\n| A | B |\n|---|---|\n| 1 | 2 |\n');
+    await ta.fill('# Word 引擎测试\n\n含 **粗体** 与表格。$a+b$ ✅\n\n$$E=mc^2$$\n\n| A | B |\n|---|---|\n| $x^2$ | 2 |\n');
     await page.locator('select').first().selectOption('docx');
     await page.getByRole('button', { name: '开始转换' }).click();
     await expect(page.getByText('处理完成')).toBeVisible({ timeout: 60_000 });
     const p = await saveDownload(page, '下载', 'md2pdf-word-out.docx');
     expect(fs.statSync(p).size).toBeGreaterThan(2000);
+    await expect(page.locator('.tray-rail [data-tray-item]')).toHaveCount(1, { timeout: 3000 });
+  });
+
+  test('表格公式与行内代码一起输出到 PDF', async ({ page }) => {
+    await openTool(page, 'md2pdf');
+    await page.locator('[data-md-text]').fill('| 公式 | 源码 |\n|---|---|\n| $x^2$ | `$x^2$` |');
+    await page.getByRole('button', { name: '开始转换' }).click();
+    await expect(page.getByText('处理完成')).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText(/公式图形 1/)).toBeVisible();
+    const output = page.locator('.result-artifact', { hasText: '.pdf' }).last();
+    const downloadPromise = page.waitForEvent('download');
+    await output.getByRole('button', { name: '下载' }).click();
+    const download = await downloadPromise;
+    await download.saveAs('tests/e2e/.artifacts/md2pdf-table-math.pdf');
   });
 });
