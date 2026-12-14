@@ -205,6 +205,7 @@ def test_convert_docx_structure():
     doc = files["word/document.xml"].decode("utf-8")
     assert "<w:document" in doc
     assert "Fixture" in doc, "DOCX 正文应保留原 PDF 文字"
+    assert len(ET.fromstring(doc).findall('.//{*}pageBreakBefore')) == 2
 
 
 def test_convert_xlsx_structure():
@@ -213,6 +214,22 @@ def test_convert_xlsx_structure():
     sheet = files["xl/worksheets/sheet1.xml"].decode("utf-8")
     assert "<worksheet" in sheet
     assert ("Fixture" in sheet) or any(ch.isdigit() for ch in sheet), "工作表应含文本或数字"
+
+
+def test_convert_xlsx_positioned_columns():
+    files, _ = _zip_text('convert-columns.xlsx')
+    sheet = ET.fromstring(files['xl/worksheets/sheet1.xml'])
+    cells = sheet.findall('.//{*}c')
+    assert [cell.attrib['r'] for cell in cells] == [f'{letter}1' for letter in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'] + ['AA1', 'AB1']
+    assert [cell.findtext('.//{*}t') for cell in cells] == [f'C{index}' for index in range(1, 29)]
+
+
+def test_convert_scanned_pptx_images():
+    files, _ = _zip_text('convert-scan2ppt.pptx')
+    for index in (1, 2):
+        slide = ET.fromstring(files[f'ppt/slides/slide{index}.xml'])
+        assert slide.find('.//{*}pic') is not None
+        assert files[f'ppt/media/image{index}.jpg'].startswith(b'\xff\xd8\xff')
 
 
 def test_convert_pptx_structure():
@@ -239,6 +256,8 @@ def test_convert_pptximg_structure():
     for n in slides:
         s = files[n].decode("utf-8")
         assert "<p:pic>" in s, "每帧应为整页图片"
+        picture = ET.fromstring(s).find('.//{*}pic')
+        assert [child.tag.split('}')[-1] for child in picture] == ['nvPicPr', 'blipFill', 'spPr']
         assert 'r:embed="rId2"' in s
         off = re.search(r'<a:off x="(-?\d+)" y="(-?\d+)"/><a:ext cx="(\d+)" cy="(\d+)"/>', s)
         assert off, "图片应有显式位置/尺寸"

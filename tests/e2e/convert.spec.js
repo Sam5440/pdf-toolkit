@@ -3,6 +3,7 @@
 // 覆盖面：自动识别源格式、目标联动、文本族→PDF、图像族→PDF/JPG/PNG、PDF→office/图片/TIFF/SVG。
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
+import { PDFDocument } from 'pdf-lib';
 import { ensureFixtures, openTool, upload, saveDownload } from './helpers.js';
 
 test.beforeAll(() => ensureFixtures());
@@ -166,6 +167,22 @@ test.describe('格式转换 · PDF → 其他', () => {
     await runConvert(page, 'convert-pdf2odt.odt');
   });
 
+  test('PDF 中独立定位的 28 列文字分别写入 Excel', async ({ page }, testInfo) => {
+    const source = await PDFDocument.create();
+    const sheet = source.addPage([1000, 300]);
+    for (let index = 0; index < 28; index++) {
+      sheet.drawText(`C${index + 1}`, { x: 20 + 34 * index, y: 240, size: 10 });
+    }
+    const fixture = testInfo.outputPath('columns.pdf');
+    fs.writeFileSync(fixture, await source.save());
+    await openTool(page, 'convert');
+    await upload(page, [fixture], false);
+    await page.getByLabel('目标格式').selectOption('xlsx');
+    await page.getByRole('button', { name: '开始转换' }).click();
+    await expect(page.locator('.result-artifact .ra-name')).toHaveText(/\.xlsx$/);
+    await runConvert(page, 'convert-columns.xlsx');
+  });
+
   test('pdf → 图片型 PPT（默认参数）', async ({ page }) => {
     test.setTimeout(180_000);
     await openTool(page, 'convert');
@@ -174,6 +191,27 @@ test.describe('格式转换 · PDF → 其他', () => {
     await page.getByRole('button', { name: '开始转换' }).click();
     await expect(page.getByText('处理完成')).toBeVisible({ timeout: 150_000 });
     await runConvert(page, 'convert-pdf2pptimg.pptx');
+    await expect(page.locator('.tray-rail .ti-name')).toHaveText(['multi3.pdf', /\.pptx$/]);
+  });
+
+  test('扫描件转 Word 提示 OCR，不输出空文档', async ({ page }) => {
+    await openTool(page, 'convert');
+    await upload(page, ['scan2.pdf'], false);
+    await page.getByLabel('目标格式').selectOption('docx');
+    await page.getByRole('button', { name: '开始转换' }).click();
+    await expect(page.locator('.alert-error', { hasText: 'OCR' })).toBeVisible();
+    await expect(page.locator('.result-artifact')).toHaveCount(0);
+    await expect(page.locator('.tray-rail .ti-name')).toHaveText(['scan2.pdf']);
+  });
+
+  test('扫描件转 PPT 只保存最终图片演示文稿', async ({ page }) => {
+    await openTool(page, 'convert');
+    await upload(page, ['scan2.pdf'], false);
+    await page.getByLabel('目标格式').selectOption('pptx');
+    await page.getByRole('button', { name: '开始转换' }).click();
+    await expect(page.getByText(/已自动转为图片型演示文稿/)).toBeVisible();
+    await runConvert(page, 'convert-scan2ppt.pptx');
+    await expect(page.locator('.tray-rail .ti-name')).toHaveText(['scan2.pdf', /\.pptx$/]);
   });
 
   test('pdf → 图片 PNG：多产物打包 ZIP 下载', async ({ page }) => {
@@ -195,6 +233,10 @@ test.describe('格式转换 · PDF → 其他', () => {
     await page.getByRole('button', { name: '开始转换' }).click();
     await expect(page.getByText('处理完成')).toBeVisible({ timeout: 150_000 });
     await runConvert(page, 'convert-pdf2tiff.tiff');
+    const trayNames = page.locator('.tray-rail .ti-name');
+    await expect(trayNames).toHaveCount(2);
+    await expect(trayNames.nth(0)).toHaveText('multi3.pdf');
+    await expect(trayNames.nth(1)).toHaveText(/-转TIFF-.*\.tiff$/);
   });
 
   test('pdf → SVG：打包 ZIP 下载', async ({ page }) => {

@@ -6,7 +6,7 @@ import * as geometry from './geometry.js';
 import { parsePageRange } from './pagerange.js';
 import { hexToRgb01 } from './watermark-model.js';
 import { toolkitError } from './errors.js';
-import { buildOffice } from './officewriters.js';
+import { buildOffice, extractOfficePages } from './officewriters.js';
 import { encodeTiff } from './tiff.js';
 import {
   getDoc, pageMetaOf, pageMeta, renderPageBitmap, checkAbort, progress, LIMITS,
@@ -1760,62 +1760,21 @@ async function rasterFallbackTextToPdf({ name = '文档', blocks = [], paper = '
 // PDF → 其他格式（文本级）
 // ---------------------------------------------------------------------------
 
-/** 提取带字号信息的行（供 Office 导出做标题启发式） */
-async function richLinesOf(e, list) {
-  const doc = await pdfjsOpen(e);
-  const raw = [];
-  const allSizes = [];
-  for (let i = 0; i < list.length; i++) {
-    checkAbort();
-    const p = list[i];
-    const page = await doc.getPage(p + 1);
-    const tc = await page.getTextContent();
-    const items = tc.items.filter((it) => it.str !== undefined && it.str.trim());
-    const rows = new Map();
-    for (const it of items) {
-      const y = Math.round(it.transform[5] / 2) * 2;
-      const size = Math.hypot(it.transform[2], it.transform[3]) || 10;
-      if (!rows.has(y)) rows.set(y, []);
-      rows.get(y).push({ x: it.transform[4], str: it.str, size, bold: /bold/i.test(it.fontName || '') });
-      allSizes.push(size);
-    }
-    const sorted = [...rows.entries()].sort((a, b) => b[0] - a[0]);
-    raw.push(sorted.map(([, arr]) => {
-      arr.sort((a, b) => a.x - b.x);
-      return {
-        text: arr.map((i2) => i2.str).join('').replace(/\s+$/, ''),
-        size: Math.max(...arr.map((i2) => i2.size)),
-        bold: arr.some((i2) => i2.bold),
-      };
-    }).filter((l) => l.text));
-    progress({ done: i + 1, total: list.length, stage: `解析第 ${p + 1} 页` });
-  }
-  // 中位数字号 → 标题启发式
-  allSizes.sort((a, b) => a - b);
-  const median = allSizes[Math.floor(allSizes.length / 2)] || 10;
-  const result = raw.map((lines) => ({
-    lines: lines.map((l) => {
-      let heading = 0;
-      const ratio = l.size / median;
-      if (ratio >= 1.85) heading = 1;
-      else if (ratio >= 1.45) heading = 2;
-      else if (ratio >= 1.2 && l.text.length < 60) heading = 3;
-      return { text: l.text, size: Math.round(l.size * 10) / 10, heading, bold: l.bold };
-    }),
-  }));
-  return result;
-}
-
 handlers['pdf.exportOffice'] = async ({ docId, pages = 'all', format = 'docx', title = '' }) => {
   const e = getDoc(docId);
   const list = rangePages(e, pages);
-  const pagesData = await richLinesOf(e, list);
+  const pagesData = await extractOfficePages(await pdfjsOpen(e), list, {
+    beforePage: checkAbort,
+    onProgress: (done, total, pageNumber) => progress({ done, total, stage: `解析第 ${pageNumber} 页` }),
+  });
+  const lines = pagesData.reduce((total, page) => total + page.lines.length, 0);
+  const summary = { format, pages: list.length, lines };
+  if (!lines) return { artifacts: [], summary };
   const built = buildOffice(format, pagesData, { title: title || e.name.replace(/\.pdf$/i, '') });
   const base = e.name.replace(/\.pdf$/i, '');
   return {
     artifacts: [{ name: `${base}.${built.ext}`, mime: built.mime, bytes: built.bytes }],
-    // lines：提取到的总行数（0 = 无文本层/扫描件，工具层据此降级图片型或给出 OCR 引导）
-    summary: { format, pages: list.length, lines: pagesData.reduce((s, p) => s + p.lines.length, 0) },
+    summary,
   };
 };
 
@@ -1823,23 +1782,22 @@ handlers['pdf.toTiff'] = async ({ docId, pages = 'all', dpi = 150, gray = false 
   const e = getDoc(docId);
   const list = rangePages(e, pages);
   const imgs = [];
+  const warnings = [];
   for (let i = 0; i < list.length; i++) {
     checkAbort();
     const p = list[i];
-    const r = await renderPageBitmap(e, p, { dpi, gray, bg: '#ffffff', maxPixels: LIMITS.maxRenderPixels });
-    const canvas = new OffscreenCanvas(r.width, r.height);
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(r.bitmap, 0, 0);
-    r.bitmap.close();
-    const d = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const { canvas, scale } = await renderPageBitmap(e, p, { dpi, bg: '#ffffff', maxPixels: LIMITS.maxRenderPixels, asCanvas: true });
+    const actualDpi = scale * 72;
+    if (actualDpi < dpi - 0.01) warnings.push(`第 ${p + 1} 页受单页像素上限限制，按 ${Math.round(actualDpi)} DPI 导出`);
+    const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
     if (gray) {
-      const g = new Uint8Array(canvas.width * canvas.height);
-      for (let k = 0; k < g.length; k++) {
-        g[k] = (d.data[k * 4] * 299 + d.data[k * 4 + 1] * 587 + d.data[k * 4 + 2] * 114) / 1000 | 0;
+      const grayscale = new Uint8Array(canvas.width * canvas.height);
+      for (let index = 0; index < grayscale.length; index++) {
+        grayscale[index] = (pixels[index * 4] * 299 + pixels[index * 4 + 1] * 587 + pixels[index * 4 + 2] * 114) / 1000 | 0;
       }
-      imgs.push({ data: g, w: canvas.width, h: canvas.height, gray: true });
+      imgs.push({ data: grayscale, w: canvas.width, h: canvas.height, gray: true, dpi: actualDpi });
     } else {
-      imgs.push({ data: d.data, w: canvas.width, h: canvas.height });
+      imgs.push({ data: pixels, w: canvas.width, h: canvas.height, dpi: actualDpi });
     }
     progress({ done: i + 1, total: list.length, stage: `转换第 ${p + 1} 页` });
   }
@@ -1847,6 +1805,7 @@ handlers['pdf.toTiff'] = async ({ docId, pages = 'all', dpi = 150, gray = false 
   const base = e.name.replace(/\.pdf$/i, '');
   return {
     artifacts: [{ name: `${base}.tiff`, mime: 'image/tiff', bytes }],
+    warnings,
     summary: { pages: list.length, dpi },
   };
 };

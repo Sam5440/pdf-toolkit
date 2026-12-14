@@ -7,7 +7,7 @@ const esc = (s) => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   .replace(/"/g, '&quot;').replace(/'/g, '&apos;')
   // 去掉 XML 非法控制字符
-  .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+  .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '');
 
 // 生成物显式声明东亚字体：主题/运行级都留空的 OOXML 在部分查看器（WPS /
 // LibreOffice 特定版本 / 旧版 PowerPoint）里会以纯西文字体渲染中文 → 豆腐块。
@@ -16,23 +16,81 @@ const EA_FONT = '微软雅黑';
 
 const HEAD_SIZE = { 1: 32, 2: 26, 3: 22 }; // 半磅单位用不到，直接用 pt
 
+function officeLine(items) {
+  items.sort((left, right) => left.x - right.x);
+  let text = '';
+  let size = 0;
+  let bold = false;
+  let previous;
+  for (const item of items) {
+    if (previous) {
+      const gap = item.x - previous.end;
+      const em = Math.min(previous.size, item.size);
+      if (gap >= em * 0.8) text = `${text.trimEnd()}  `;
+      else if (gap >= em * 0.18 && !/\s$/.test(text) && !/^\s/.test(item.str)) text += ' ';
+    }
+    text += item.str;
+    size = Math.max(size, item.size);
+    bold ||= item.bold;
+    previous = item;
+  }
+  return { text: text.trimEnd(), size, bold };
+}
+
+export async function extractOfficePages(doc, indexes, { beforePage, onProgress } = {}) {
+  const pages = [];
+  const sizes = [];
+  for (const index of indexes) {
+    beforePage?.();
+    const page = await doc.getPage(index + 1);
+    const { items } = await page.getTextContent();
+    const rows = new Map();
+    for (const item of items) {
+      if (!item.str?.trim()) continue;
+      const baseline = Math.round(item.transform[5] / 2);
+      const size = Math.hypot(item.transform[2], item.transform[3]) || 10;
+      const start = item.transform[4];
+      if (!rows.has(baseline)) rows.set(baseline, []);
+      rows.get(baseline).push({ x: start, end: start + item.width, str: item.str, size, bold: /bold/i.test(item.fontName || '') });
+      sizes.push(size);
+    }
+    const lines = [...rows.entries()].sort(([left], [right]) => right - left).map(([, row]) => officeLine(row));
+    pages.push({ lines });
+    onProgress?.(pages.length, indexes.length, index + 1);
+  }
+  sizes.sort((left, right) => left - right);
+  const median = sizes[Math.floor(sizes.length / 2)] || 10;
+  for (const page of pages) {
+    for (const line of page.lines) {
+      const ratio = line.size / median;
+      line.heading = ratio >= 1.85 ? 1 : ratio >= 1.45 ? 2 : ratio >= 1.2 && line.text.length < 60 ? 3 : 0;
+      line.size = Math.round(line.size * 10) / 10;
+    }
+  }
+  return pages;
+}
+
 /** 供 docx/odt 使用的段落 XML 生成器家族 */
-function docxParagraph(line) {
+function docxParagraph(line, pageBreak) {
   const text = String(line.text ?? '');
   const heading = line.heading || 0;
   const sizeHalfPt = Math.max(2, Math.round((heading ? HEAD_SIZE[heading] : (line.size || 11)) * 2));
   const bold = heading || line.bold;
-  if (!text.trim()) return '<w:p/>';
-  return `<w:p><w:pPr>${heading ? `<w:outlineLvl w:val="${heading - 1}"/>` : ''}</w:pPr>` +
+  const breakBefore = pageBreak ? '<w:pageBreakBefore/>' : '';
+  if (!text.trim()) return `<w:p><w:pPr>${breakBefore}</w:pPr></w:p>`;
+  return `<w:p><w:pPr>${breakBefore}${heading ? `<w:outlineLvl w:val="${heading - 1}"/>` : ''}</w:pPr>` +
     `<w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="${EA_FONT}"/>` +
     `${bold ? '<w:b/>' : ''}<w:sz w:val="${sizeHalfPt}"/></w:rPr>` +
     `<w:t xml:space="preserve">${esc(text)}</w:t></w:r></w:p>`;
 }
 
 export function buildDocx(pages, { title = '' } = {}) {
-  const body = pages.map((p) => p.lines.map(docxParagraph).join('')).join('');
+  const body = pages.map((page, pageIndex) => {
+    const lines = page.lines.length ? page.lines : [{ text: '' }];
+    return lines.map((line, lineIndex) => docxParagraph(line, pageIndex > 0 && lineIndex === 0)).join('');
+  }).join('');
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>`;
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`;
   const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`;
   const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -141,26 +199,33 @@ export function buildPptxImages(slides, opts = {}) {
     const ext = extOf(s2.mime);
     const pos = place(s2.w, s2.h);
     files[`ppt/slides/slide${i + 1}.xml`] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:effectLst/></p:bgPr></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:pic><p:nvPicPr><p:cNvPr id="2" name="第 ${i + 1} 页"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:spPr><a:xfrm><a:off x="${pos.x}" y="${pos.y}"/><a:ext cx="${pos.cx}" cy="${pos.cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill></p:pic></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`);
+<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:effectLst/></p:bgPr></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:pic><p:nvPicPr><p:cNvPr id="2" name="第 ${i + 1} 页"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="${pos.x}" y="${pos.y}"/><a:ext cx="${pos.cx}" cy="${pos.cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`);
     files[`ppt/slides/_rels/slide${i + 1}.xml.rels`] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image${i + 1}.${ext}"/></Relationships>`);
-    files[`ppt/media/image${i + 1}.${ext}`] = s2.bytes;
+    files[`ppt/media/image${i + 1}.${ext}`] = [s2.bytes, { level: 0 }];
   });
   return zipSync(files);
 }
 
+function splitColumns(text) {
+  return String(text ?? '').split(/\t| {2,}/).map((cell) => cell.trim());
+}
+
+function columnName(index) {
+  let column = '';
+  for (let number = index + 1; number > 0; number = Math.floor((number - 1) / 26)) {
+    column = String.fromCharCode(65 + (number - 1) % 26) + column;
+  }
+  return column;
+}
+
 /** XLSX：一页一张工作表，行文本按 2+ 空格分列，全部 inlineStr */
 export function buildXlsx(pages) {
-  const splitCols = (text) => {
-    const t = String(text ?? '');
-    const cols = t.split(/\s{2,}|\t+/).map((s) => s.trim()).filter(Boolean);
-    return cols.length > 1 ? cols : [t.trim()];
-  };
   const sheetXml = (page) => {
-    const rows = page.lines.map((l, ri) => {
-      const cols = splitCols(l.text);
-      const cells = cols.map((c, ci) => `<c r="${String.fromCharCode(65 + Math.min(ci, 25))}${ri + 1}" t="inlineStr"><is><t xml:space="preserve">${esc(c)}</t></is></c>`).join('');
-      return `<row r="${ri + 1}">${cells}</row>`;
+    const rows = page.lines.map((line, rowIndex) => {
+      const cols = splitColumns(line.text);
+      const cells = cols.map((cell, columnIndex) => `<c r="${columnName(columnIndex)}${rowIndex + 1}" t="inlineStr"><is><t xml:space="preserve">${esc(cell)}</t></is></c>`).join('');
+      return `<row r="${rowIndex + 1}">${cells}</row>`;
     }).join('');
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows}</sheetData></worksheet>`;
@@ -202,8 +267,7 @@ export function buildOdt(pages) {
 export function buildOds(pages) {
   const body = `<office:spreadsheet>${pages.map((p, i) => {
     const rows = p.lines.map((l) => {
-      const cells = String(l.text ?? '').split(/\s{2,}|\t+/).map((s) => s.trim()).filter(Boolean);
-      if (!cells.length) return '<table:table-row/>';
+      const cells = splitColumns(l.text);
       return `<table:table-row>${cells.map((c) => `<table:table-cell office:value-type="string"><text:p>${esc(c)}</text:p></table:table-cell>`).join('')}</table:table-row>`;
     }).join('');
     return `<table:table table:name="第${i + 1}页">${rows}</table:table>`;
@@ -237,16 +301,17 @@ function odfZip(contentXml, mime) {
 /** RTF：\uN 转义任意 Unicode；每页用 \page 分隔 */
 export function buildRtf(pages) {
   const out = ['{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0\\fswiss SimSun;}}'];
-  const escRtf = (s) => {
-    let r = '';
-    for (const ch of String(s ?? '')) {
-      const cp = ch.codePointAt(0);
-      if (ch === '\\' || ch === '{' || ch === '}') r += `\\${ch}`;
-      else if (cp < 128) r += ch;
-      else if (cp > 32767) r += `\\u${cp - 65536}?`;
-      else r += `\\u${cp}?`;
+  const escRtf = (value) => {
+    const text = String(value ?? '');
+    let result = '';
+    for (let index = 0; index < text.length; index++) {
+      const ch = text[index];
+      const unit = text.charCodeAt(index);
+      if (ch === '\\' || ch === '{' || ch === '}') result += `\\${ch}`;
+      else if (unit < 128) result += ch;
+      else result += `\\u${unit > 32767 ? unit - 65536 : unit}?`;
     }
-    return r;
+    return result;
   };
   pages.forEach((p, i) => {
     if (i > 0) out.push('\\page');

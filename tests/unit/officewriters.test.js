@@ -32,6 +32,18 @@ describe('officewriters · zip 族', () => {
     expect(doc).toContain('<w:outlineLvl w:val="0"/>'); // heading 1
   });
 
+  it('buildDocx：保留页间分隔与空页，页边距属性完整', () => {
+    const zip = unzipSync(buildDocx([pages[0], { lines: [] }, pages[1]]));
+    const doc = strFromU8(zip['word/document.xml']);
+    expect(doc.match(/<w:pageBreakBefore\/>/g)).toHaveLength(2);
+    expect(doc).toMatch(/<w:pgMar [^>]*w:header="\d+"[^>]*w:footer="\d+"[^>]*w:gutter="0"/);
+  });
+
+  it('导出 XML 移除非法字符并保留补充平面文字', () => {
+    const zip = unzipSync(buildDocx([{ lines: [{ text: '正文\uffff𠮷\ufffe🙂' }] }]));
+    expect(strFromU8(zip['word/document.xml'])).toContain('正文𠮷🙂');
+  });
+
   it('buildXlsx：sheet1 含单元格文本，workbook 登记两张表', () => {
     const zip = unzipSync(buildXlsx(pages));
     const sheet1 = strFromU8(zip['xl/worksheets/sheet1.xml']);
@@ -41,6 +53,24 @@ describe('officewriters · zip 族', () => {
     const wb = strFromU8(zip['xl/workbook.xml']);
     expect(wb).toContain('第1页');
     expect(wb).toContain('第2页');
+  });
+
+  it('buildXlsx：超过 Z 继续编号到 AA、ZZ、AAA，不覆盖单元格', () => {
+    const columns = Array.from({ length: 703 }, (_, index) => `字段${index + 1}`);
+    const zip = unzipSync(buildXlsx([{ lines: [{ text: columns.join('  ') }] }]));
+    const sheet = strFromU8(zip['xl/worksheets/sheet1.xml']);
+    const refs = Array.from(sheet.matchAll(/<c r="([A-Z]+\d+)"/g), (match) => match[1]);
+    expect(refs.slice(25, 28)).toEqual(['Z1', 'AA1', 'AB1']);
+    expect(refs.slice(-2)).toEqual(['ZZ1', 'AAA1']);
+    expect(new Set(refs).size).toBe(columns.length);
+  });
+
+  it('电子表格保留制表符之间的空单元格', () => {
+    const table = [{ lines: [{ text: '首列\t\t末列' }] }];
+    const sheet = strFromU8(unzipSync(buildXlsx(table))['xl/worksheets/sheet1.xml']);
+    expect(sheet).toMatch(/<c r="C1"[^>]*><is><t[^>]*>末列</);
+    const ods = strFromU8(unzipSync(buildOffice('ods', table).bytes)['content.xml']);
+    expect(ods.match(/<table:table-cell\b/g)).toHaveLength(3);
   });
 
   it('buildPptx：slide1/slide2 存在且含文本，presentation 引用两页', () => {
@@ -96,6 +126,7 @@ describe('officewriters · buildPptxImages（图片型）', () => {
     expect([...zip['ppt/media/image1.png']]).toEqual([0x89, 1, 2, 3]);
     const s1 = strFromU8(zip['ppt/slides/slide1.xml']);
     expect(s1).toContain('<p:pic>');
+    expect(s1).toMatch(/<\/p:nvPicPr><p:blipFill>.*<\/p:blipFill><p:spPr>/);
     expect(s1).toContain('r:embed="rId2"');
     expect(s1).toContain('<a:off x="0" y="0"/><a:ext cx="7556500" cy="10693400"/>');
     const pres = strFromU8(zip['ppt/presentation.xml']);
@@ -140,6 +171,11 @@ describe('officewriters · buildPptxImages（图片型）', () => {
 });
 
 describe('officewriters · 字符串族', () => {
+  it('buildRtf：补充平面字符编码为两个有符号 UTF-16 单元', () => {
+    const rtf = strFromU8(buildRtf([{ lines: [{ text: 'A😀B' }] }]));
+    expect(rtf).toContain('A\\u-10179?\\u-8704?B');
+  });
+
   it('buildRtf：文件头 + \\u 转义中文', () => {
     const s = strFromU8(buildRtf(pages));
     expect(s.startsWith('{\\rtf1')).toBe(true);
