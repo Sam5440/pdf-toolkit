@@ -4,6 +4,9 @@
 Pillow 交叉验证浏览器 Canvas 产物：拼接布局尺寸与像素采样、裁剪区域一致、
 旋转宽高互换与翻转、文字叠加像素变化、叠加合成角落采样。产物只读，缺失自动 skip。
 """
+import io
+import zipfile
+
 from PIL import Image
 import pytest
 
@@ -88,6 +91,46 @@ def test_edit_scale_half():
     p = find_artifact("img-edit-half.png")
     with Image.open(p) as im:
         assert im.size == (600, 450)
+
+
+def test_edit_content_scaled_not_clipped():
+    with zipfile.ZipFile(find_artifact('img-edit-content.zip')) as archive:
+        assert len(archive.namelist()) == 2
+        with Image.open(io.BytesIO(archive.read(archive.namelist()[0]))) as image:
+            assert image.size == (120, 80)
+            assert near(image.getpixel((3, 3)), (255, 255, 255))
+            assert near(image.getpixel((15, 40)), RED)
+            assert near(image.getpixel((105, 40)), BLUE)
+
+
+def test_edit_keeps_alpha():
+    with zipfile.ZipFile(find_artifact('img-edit-content.zip')) as archive:
+        with Image.open(io.BytesIO(archive.read(archive.namelist()[1]))) as image:
+            assert image.size == (150, 100)
+            assert image.convert('RGBA').getpixel((10, 10))[3] == 128
+
+
+def test_stitch_transparent_background():
+    with Image.open(find_artifact('img-stitch-transparent.png')) as image:
+        assert image.format == 'PNG'
+        assert image.mode == 'RGBA'
+        assert image.getpixel((10, 10))[3] == 128
+        assert image.getpixel((304, 40))[3] == 0
+        assert image.getpixel((320, 40))[3] == 255
+
+
+def test_crop_auto_content():
+    with Image.open(find_artifact('img-crop-auto.png')) as image:
+        assert image.size == (200, 120)
+        assert near(image.getpixel((0, 0)), RED)
+        assert near(image.getpixel((199, 119)), BLUE)
+
+
+@pytest.mark.parametrize('tool', ['convert', 'img-crop', 'img-text', 'img-merge'])
+def test_jpeg_alpha_becomes_white(tool):
+    with Image.open(find_artifact(f'{tool}-alpha.jpg')) as image:
+        assert image.format == 'JPEG'
+        assert near(image.getpixel((5, 5)), (132, 227, 167))
 
 
 def test_text_overlay_pixels_changed():

@@ -6,7 +6,8 @@ import { field, select, numberInput, checkbox, button, toast } from '../../compo
 import { paramsCard, resultCard, runWithProgress } from './common.js';
 import { addResultArtifacts } from '../../core/tray.js';
 import { fullscreenLayout } from '../../core/watermark-model.js';
-import { ANCHOR_LIST, ANCHOR_LABELS, anchorOffset, mimeForExt, buildOutName } from './imgedit-core.js';
+import { ANCHOR_LIST, ANCHOR_LABELS, anchorOffset, buildOutName } from './imgedit-core.js';
+import { outputCanvas, encodeCanvas } from './image-canvas.js';
 
 const ACCEPT = 'image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,.png,.jpg,.jpeg,.webp,.gif,.bmp,.avif';
 const ACCEPT_TEST = /\.(jpe?g|png|webp|gif|bmp|avif)$/i;
@@ -158,8 +159,8 @@ registerTool({
     body.appendChild(modeRow);
 
     const fmtSel = select([
-      { value: 'png', label: 'PNG（无损）' },
-      { value: 'jpg', label: 'JPG（体积小）' },
+      { value: 'png', label: 'PNG（无损，支持透明）' },
+      { value: 'jpg', label: 'JPG（体积小，透明处填白）' },
     ], 'png');
     fmtSel.setAttribute('data-it-fmt', '');
     body.appendChild(field('输出格式', fmtSel));
@@ -236,10 +237,7 @@ registerTool({
       if (!state.bitmap) return null;
       const o = textOptions();
       const bmp = state.bitmap;
-      const canvas = document.createElement('canvas');
-      canvas.width = bmp.width;
-      canvas.height = bmp.height;
-      const ctx = canvas.getContext('2d');
+      const { canvas, context: ctx } = outputCanvas(bmp.width, bmp.height, fmtSel.value);
       ctx.drawImage(bmp, 0, 0);
       const lines = o.text.split(/\r?\n/);
       while (lines.length && lines[0].trim() === '') lines.shift();
@@ -298,7 +296,7 @@ registerTool({
       densityField.style.display = modeSel.value === 'tile' ? '' : 'none';
     };
     modeSel.addEventListener('change', () => { syncFormVisibility(); schedulePreview(); });
-    for (const el of [textArea, fontSel, sizeInp, lineHeightInp, colorInp, strokeColorInp,
+    for (const el of [textArea, fontSel, anchorSel, fmtSel, sizeInp, lineHeightInp, colorInp, strokeColorInp,
       strokeInp, opacityInp, rotateInp, offXInp, offYInp, densityInp,
       boldChk.querySelector('input'), italicChk.querySelector('input'), shadowChk.querySelector('input')]) {
       el.addEventListener('input', schedulePreview);
@@ -314,12 +312,9 @@ registerTool({
       const canvas = drawTexted();
       setP(75, '编码导出…');
       const fmt = fmtSel.value;
-      const blob = await new Promise((r) => canvas.toBlob(r, mimeForExt(fmt)));
-      if (!blob) throw new Error('图片编码失败');
       const art = {
         name: buildOutName(state.doc.name, '-文字', fmt),
-        mime: mimeForExt(fmt),
-        bytes: new Uint8Array(await blob.arrayBuffer()),
+        ...await encodeCanvas(canvas, fmt),
       };
       addResultArtifacts([art], { folder: `图片加文字 · ${art.name}` });
       const o = textOptions();

@@ -28,7 +28,7 @@ export function canvasGuard(w, h) {
 export function containSize(sw, sh, tw, th) {
   if (sw <= 0 || sh <= 0 || tw <= 0 || th <= 0) return { w: 0, h: 0 };
   const k = Math.min(tw / sw, th / sh, 1);
-  return { w: Math.round(sw * k), h: Math.round(sh * k) };
+  return { w: Math.max(1, Math.round(sw * k)), h: Math.max(1, Math.round(sh * k)) };
 }
 
 /**
@@ -208,8 +208,8 @@ export function scaleTarget(sw, sh, mode, value, lockRatio = true) {
     h = Math.min(MAX_SIDE, v);
     w = lockRatio ? (h * sw) / sh : sw;
   }
-  const k = Math.max(1 / sw, 1 / sh, Math.min(1, MAX_SIDE / w, MAX_SIDE / h));
-  return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) };
+  const scale = Math.min(1, MAX_SIDE / w, MAX_SIDE / h);
+  return { w: Math.max(1, Math.round(w * scale)), h: Math.max(1, Math.round(h * scale)) };
 }
 
 /**

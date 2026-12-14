@@ -6,8 +6,9 @@ import { field, select, numberInput, checkbox, button, toast } from '../../compo
 import { paramsCard, resultCard, runWithProgress } from './common.js';
 import { addResultArtifacts } from '../../core/tray.js';
 import {
-  canvasGuard, computeRotateSize, scaleTarget, filterCss, mimeForExt, buildOutName,
+  canvasGuard, computeRotateSize, scaleTarget, filterCss, buildOutName, MAX_SIDE,
 } from './imgedit-core.js';
+import { outputCanvas, encodeCanvas } from './image-canvas.js';
 
 const ACCEPT = 'image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,.png,.jpg,.jpeg,.webp,.gif,.bmp,.avif';
 const ACCEPT_TEST = /\.(jpe?g|png|webp|gif|bmp|avif)$/i;
@@ -36,6 +37,7 @@ registerTool({
       },
       onRemove(removed) {
         state.docs = state.docs.filter((d) => d.id !== removed.id);
+        bitmaps.get(removed.id)?.close();
         bitmaps.delete(removed.id);
         sync();
       },
@@ -129,8 +131,8 @@ registerTool({
     const fmtRow = document.createElement('div');
     fmtRow.className = 'field-row';
     const fmtSel = select([
-      { value: 'png', label: 'PNG（无损）' },
-      { value: 'jpg', label: 'JPG（体积小）' },
+      { value: 'png', label: 'PNG（无损，支持透明）' },
+      { value: 'jpg', label: 'JPG（体积小，透明处填白）' },
     ], 'png');
     fmtSel.setAttribute('data-ie-fmt', '');
     const qualityInp = numberInput(90, { min: 10, max: 100, step: 1 });
@@ -199,29 +201,21 @@ registerTool({
     }
 
     /** 变换+滤镜绘制到新 canvas（预览与导出共用同一代码路径） */
-    async function drawEdited(doc) {
+    async function drawEdited(doc, transform, scaling, filters, format) {
       const bmp = await ensureBitmap(doc);
-      const t = transformOptions();
-      const sc = scaleOptions();
-      const flt = filterOptions();
       // 先旋转定外接尺寸，再缩放
-      const rotated = computeRotateSize(bmp.width, bmp.height, t.rotate);
-      const target = sc.mode === 'none'
+      const rotated = computeRotateSize(bmp.width, bmp.height, transform.rotate);
+      const target = scaling.mode === 'none'
         ? { w: rotated.w, h: rotated.h }
-        : scaleTarget(rotated.w, rotated.h, sc.mode, sc.value, sc.lockRatio);
+        : scaleTarget(rotated.w, rotated.h, scaling.mode, scaling.value, scaling.lockRatio);
       const err = canvasGuard(target.w, target.h);
       if (err) throw new Error(err);
-      const canvas = document.createElement('canvas');
-      canvas.width = target.w;
-      canvas.height = target.h;
-      const ctx = canvas.getContext('2d');
-      ctx.fillStyle = t.bg;
-      ctx.fillRect(0, 0, target.w, target.h);
+      const { canvas, context: ctx } = outputCanvas(target.w, target.h, format, transform.rotate % 90 ? transform.bg : null);
       ctx.save();
-      ctx.filter = filterCss(flt);
+      ctx.filter = filterCss(filters);
       ctx.translate(target.w / 2, target.h / 2);
-      ctx.scale(t.flipH ? -1 : 1, t.flipV ? -1 : 1);
-      ctx.rotate((t.rotate * Math.PI) / 180);
+      ctx.scale((transform.flipH ? -1 : 1) * target.w / rotated.w, (transform.flipV ? -1 : 1) * target.h / rotated.h);
+      ctx.rotate((transform.rotate * Math.PI) / 180);
       ctx.drawImage(bmp, -bmp.width / 2, -bmp.height / 2);
       ctx.restore();
       return canvas;
@@ -240,10 +234,15 @@ registerTool({
       const my = ++renderToken;
       if (!state.docs.length) { preview.replaceChildren(); return; }
       try {
-        const canvas = await drawEdited(state.docs[0]);
+        const canvas = await drawEdited(state.docs[0], transformOptions(), scaleOptions(), filterOptions(), fmtSel.value);
         if (my !== renderToken) return;
         canvas.style.cssText = 'max-width:100%;max-height:380px;width:auto;height:auto;border:1px solid var(--border);border-radius:8px';
-        preview.replaceChildren(canvas);
+        const size = document.createElement('span');
+        size.className = 'hint';
+        size.textContent = `首图输出 ${canvas.width} × ${canvas.height} px · ${fmtSel.value.toUpperCase()}`;
+        preview.style.flexDirection = 'column';
+        preview.style.alignItems = 'center';
+        preview.replaceChildren(canvas, size);
       } catch (e) {
         if (my !== renderToken) return;
         const hint = document.createElement('div');
@@ -258,6 +257,8 @@ registerTool({
       angleField.style.display = custom ? '' : 'none';
       bgField.style.display = custom ? '' : 'none';
       scaleValField.style.display = scaleMode.value === 'none' ? 'none' : '';
+      scaleVal.max = String(scaleMode.value === 'percent' ? 800 : MAX_SIDE);
+      lockChk.style.display = ['width', 'height'].includes(scaleMode.value) ? '' : 'none';
       qualityField.style.display = fmtSel.value === 'jpg' ? '' : 'none';
     };
     for (const el of [rotateSel, scaleMode, fmtSel]) {
@@ -277,24 +278,23 @@ registerTool({
       const t = transformOptions();
       const sc = scaleOptions();
       const flt = filterOptions();
-      for (let i = 0; i < state.docs.length; i++) {
-        setP(10 + Math.round((i / state.docs.length) * 80), `处理 ${state.docs[i].name}…`);
-        const canvas = await drawEdited(state.docs[i]);
-        const blob = await new Promise((r) => canvas.toBlob(r, mimeForExt(fmt), quality));
-        if (!blob) throw new Error('图片编码失败');
-        arts.push({
-          name: buildOutName(state.docs[i].name, '-调整', fmt),
-          mime: mimeForExt(fmt),
-          bytes: new Uint8Array(await blob.arrayBuffer()),
-        });
+      const docs = [...state.docs];
+      for (const [index, doc] of docs.entries()) {
+        setP(10 + Math.round((index / docs.length) * 80), `处理 ${doc.name}…`);
+        const canvas = await drawEdited(doc, t, sc, flt, fmt);
+        arts.push({ name: buildOutName(doc.name, '-调整', fmt), ...await encodeCanvas(canvas, fmt, quality) });
+        if (index > 0) {
+          bitmaps.get(doc.id)?.close();
+          bitmaps.delete(doc.id);
+        }
       }
       addResultArtifacts(arts, { folder: '图片调整' });
       resultBox.replaceChildren(resultCard({
         arts,
         summary: { 张数: arts.length, 格式: fmt.toUpperCase() },
         toolId: 'img-edit', toolName: '图片调整',
-        docNames: state.docs.map((d) => d.name),
-        inputs: state.docs,
+        docNames: docs.map((doc) => doc.name),
+        inputs: docs,
         options: {
           rotate: t.rotate, flipH: t.flipH, flipV: t.flipV, bg: t.bg,
           scaleMode: sc.mode, scaleValue: sc.value, lockRatio: sc.lockRatio,

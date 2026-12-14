@@ -7,7 +7,8 @@ import { field, select, numberInput, button, toast } from '../../components/ui.j
 import { paramsCard, resultCard, runWithProgress } from './common.js';
 import { addResultArtifacts } from '../../core/tray.js';
 import { detectBorders } from './crop-detect.js';
-import { clampBox, applyRatioToBox, mimeForExt, buildOutName, canvasGuard } from './imgedit-core.js';
+import { clampBox, applyRatioToBox, buildOutName, canvasGuard } from './imgedit-core.js';
+import { outputCanvas, encodeCanvas } from './image-canvas.js';
 
 const ACCEPT = 'image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,.png,.jpg,.jpeg,.webp,.gif,.bmp,.avif';
 const ACCEPT_TEST = /\.(jpe?g|png|webp|gif|bmp|avif)$/i;
@@ -152,6 +153,7 @@ registerTool({
           h: Number(body.querySelector('[data-ic-h]').value) || 0,
         };
         if (b.w > 0 && b.h > 0) setBox(b, { fromInputs: true });
+        else goBtn.disabled = true;
       });
       return i;
     };
@@ -165,8 +167,8 @@ registerTool({
     const scaleInp = numberInput(100, { min: 10, max: 200, step: 5 });
     scaleInp.setAttribute('data-ic-scale', '');
     const fmtSel = select([
-      { value: 'png', label: 'PNG（无损）' },
-      { value: 'jpg', label: 'JPG（体积小）' },
+      { value: 'png', label: 'PNG（无损，支持透明）' },
+      { value: 'jpg', label: 'JPG（体积小，透明处填白）' },
     ], 'png');
     fmtSel.setAttribute('data-ic-fmt', '');
     const outRow = document.createElement('div');
@@ -344,7 +346,9 @@ registerTool({
     // ---- 自动识别白边/黑边（基于显示画布分辨率，换算回原图像素） ----
     function detectEdges() {
       if (!state.bitmap) { toast('请先选择图片', 'error'); return; }
-      const m = detectBorders(ctx.getImageData(0, 0, canvas.width, canvas.height));
+      const { context } = outputCanvas(canvas.width, canvas.height, 'png');
+      context.drawImage(state.bitmap, 0, 0, canvas.width, canvas.height);
+      const m = detectBorders(context.getImageData(0, 0, canvas.width, canvas.height));
       if (m.uniform) {
         toast('整图近纯色，未识别到内容边界', 'error');
         return;
@@ -369,20 +373,15 @@ registerTool({
       const err = canvasGuard(outW, outH);
       if (err) throw new Error(err);
       setP(40, '裁剪导出…');
-      const canvas2 = document.createElement('canvas');
-      canvas2.width = outW;
-      canvas2.height = outH;
-      canvas2.getContext('2d').drawImage(
+      const { canvas: output, context } = outputCanvas(outW, outH, fmt);
+      context.drawImage(
         state.bitmap,
         state.box.x, state.box.y, state.box.w, state.box.h,
         0, 0, outW, outH,
       );
-      const blob = await new Promise((r) => canvas2.toBlob(r, mimeForExt(fmt)));
-      if (!blob) throw new Error('图片编码失败');
       const art = {
         name: buildOutName(state.doc.name, '-裁剪', fmt),
-        mime: mimeForExt(fmt),
-        bytes: new Uint8Array(await blob.arrayBuffer()),
+        ...await encodeCanvas(output, fmt),
       };
       addResultArtifacts([art], { folder: `图片裁剪 · ${art.name}` });
       resultBox.replaceChildren(resultCard({

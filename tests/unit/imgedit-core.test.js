@@ -21,6 +21,9 @@ describe('canvasGuard', () => {
 });
 
 describe('containSize', () => {
+  it('缩小极窄图片时保留至少一像素', () => {
+    expect(containSize(1, 2400, 100, 120)).toEqual({ w: 1, h: 120 });
+  });
   it('等比放进目标框且不放大', () => {
     expect(containSize(200, 100, 100, 100)).toEqual({ w: 100, h: 50 });
     expect(containSize(50, 50, 100, 100)).toEqual({ w: 50, h: 50 });
@@ -141,6 +144,9 @@ describe('anchorOffset', () => {
 });
 
 describe('scaleTarget', () => {
+  it('超长图片缩放后保留一像素短边并限制长边', () => {
+    expect(scaleTarget(1, 2000, 'percent', 800)).toEqual({ w: 4, h: 8192 });
+  });
   it('none 原样；percent 百分比', () => {
     expect(scaleTarget(240, 160, 'none', 0)).toEqual({ w: 240, h: 160 });
     expect(scaleTarget(240, 160, 'percent', 50)).toEqual({ w: 120, h: 80 });

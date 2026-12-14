@@ -5,7 +5,8 @@ import { inputPanel } from '../../components/input.js';
 import { field, select, numberInput, checkbox, button, toast } from '../../components/ui.js';
 import { paramsCard, resultCard, runWithProgress } from './common.js';
 import { addResultArtifacts } from '../../core/tray.js';
-import { computeStitchLayout, mimeForExt, buildOutName } from './imgedit-core.js';
+import { computeStitchLayout, buildOutName } from './imgedit-core.js';
+import { outputCanvas, encodeCanvas } from './image-canvas.js';
 
 const ACCEPT = 'image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,.png,.jpg,.jpeg,.webp,.gif,.bmp,.avif';
 const ACCEPT_TEST = /\.(jpe?g|png|webp|gif|bmp|avif)$/i;
@@ -84,8 +85,11 @@ registerTool({
         up.setAttribute('aria-label', `上移 ${it.doc.name}`);
         const down = button('↓', 'btn-outline btn-sm', () => { move(i, i + 1); });
         down.setAttribute('aria-label', `下移 ${it.doc.name}`);
+        up.disabled = i === 0;
+        down.disabled = i === state.items.length - 1;
         const del = button('✕', 'btn-outline btn-sm', () => {
           URL.revokeObjectURL(it.url);
+          bitmaps.get(it.doc.id)?.close();
           bitmaps.delete(it.doc.id);
           state.items.splice(i, 1);
           renderItems();
@@ -177,7 +181,8 @@ registerTool({
     const fmtRow = document.createElement('div');
     fmtRow.className = 'field-row';
     fmtRow.append(fmtField, qualityField);
-    body.appendChild(fmtRow);
+    const transparent = checkbox('透明背景', false);
+    body.append(fmtRow, transparent);
 
     const goBtn = button('生成拼接图', 'btn-primary', () => exec());
     goBtn.style.cssText = 'width:100%;margin-top:14px';
@@ -199,7 +204,7 @@ registerTool({
         align: alignSel.value,
         gap: Math.max(0, Number(gapInp.value) || 0),
         margin: Math.max(0, Number(marginInp.value) || 0),
-        bg: bgInp.querySelector('input').value,
+        bg: fmtSel.value === 'png' && transparent._input.checked ? null : bgInp.querySelector('input').value,
         radius: Math.max(0, Number(radiusInp.value) || 0),
       };
     }
@@ -224,12 +229,7 @@ registerTool({
       for (const it of state.items) bmps.push(await ensureBitmap(it.doc));
       const opts = options();
       const layout = computeStitchLayout(bmps.map((b) => ({ w: b.width, h: b.height })), opts);
-      const canvas = document.createElement('canvas');
-      canvas.width = layout.w;
-      canvas.height = layout.h;
-      const ctx = canvas.getContext('2d');
-      ctx.fillStyle = opts.bg;
-      ctx.fillRect(0, 0, layout.w, layout.h);
+      const { canvas, context: ctx } = outputCanvas(layout.w, layout.h, fmtSel.value, opts.bg);
       bmps.forEach((b, i) => {
         const s = layout.slots[i];
         ctx.save();
@@ -268,8 +268,10 @@ registerTool({
       colsField.style.display = isGrid ? '' : 'none';
       alignField.style.display = (!isGrid && !uniformChk.querySelector('input').checked) ? '' : 'none';
       qualityField.style.display = fmtSel.value === 'jpg' ? '' : 'none';
+      transparent.style.display = fmtSel.value === 'png' ? '' : 'none';
+      bgInp.style.display = fmtSel.value === 'png' && transparent._input.checked ? 'none' : '';
     };
-    for (const el of [dirSel, uniformChk.querySelector('input'), fmtSel]) {
+    for (const el of [dirSel, uniformChk.querySelector('input'), fmtSel, transparent._input]) {
       el.addEventListener('change', () => { syncFormVisibility(); refresh(); });
     }
     for (const el of [colsInp, alignSel, gapInp, marginInp, radiusInp, bgInp.querySelector('input')]) {
@@ -284,13 +286,10 @@ registerTool({
       setP(70, '编码导出…');
       const fmt = fmtSel.value;
       const quality = Math.min(100, Math.max(10, Math.round(Number(qualityInp.value) || 90))) / 100;
-      const blob = await new Promise((r) => canvas.toBlob(r, mimeForExt(fmt), quality));
-      if (!blob) throw new Error('图片编码失败');
       const opts = options();
       const art = {
         name: buildOutName(state.items[0].doc.name, `-拼接${state.items.length}张`, fmt),
-        mime: mimeForExt(fmt),
-        bytes: new Uint8Array(await blob.arrayBuffer()),
+        ...await encodeCanvas(canvas, fmt, quality),
       };
       addResultArtifacts([art], { folder: `图片拼接 · ${art.name}` }); // 本地构建产物入暂存区
       resultBox.replaceChildren(resultCard({
