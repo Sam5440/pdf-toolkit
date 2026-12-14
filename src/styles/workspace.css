@@ -93,6 +93,7 @@
   .topbar .tb-sub { display: none; }
   .sidebar { width: 56px; }
   .content { padding: 14px 12px 24px; }
+  .dopa-btn { display: none; }
   .tool-grid { grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 10px; }
   .tool-card { padding: 13px; }
   .home-sec { margin: 14px 0 8px; gap: 8px; }

@@ -52,25 +52,28 @@ function setValue(el, cap) {
  */
 export function applyFormSnapshot(root, form) {
   if (!root || !Array.isArray(form) || !form.length) return 0;
-  const targets = [];
-  for (const w of root.querySelectorAll('.field')) {
-    const label = w.querySelector(':scope > label');
-    const el = w.querySelector('input:not([type=file]):not([type=password]), select, textarea');
-    if (label && el) targets.push({ label: label.textContent.trim(), el });
-  }
-  for (const l of root.querySelectorAll('label.checkbox-row')) {
-    const el = l.querySelector('input[type=checkbox]');
-    if (el) targets.push({ label: (l.querySelector('span')?.textContent || '').trim(), el });
-  }
-  const used = new Set();
+  const used = new WeakSet();
+  const findTarget = (cap) => {
+    const targets = [];
+    for (const wrapper of root.querySelectorAll('.field')) {
+      const label = wrapper.querySelector(':scope > label');
+      const element = wrapper.querySelector('input:not([type=file]):not([type=password]), select, textarea');
+      if (label && element) targets.push({ label: label.textContent.trim(), element });
+    }
+    for (const wrapper of root.querySelectorAll('label.checkbox-row')) {
+      const element = wrapper.querySelector('input[type=checkbox]');
+      if (element) targets.push({ label: (wrapper.querySelector('span')?.textContent || '').trim(), element });
+    }
+    return targets.find(({ label, element }) => !used.has(element)
+      && label === cap.label
+      && (cap.type === 'checkbox' ? element.type === 'checkbox' : cap.type === 'select' ? element.tagName === 'SELECT' : element.type !== 'checkbox'));
+  };
   let applied = 0;
   for (const cap of form) {
-    const i = targets.findIndex((t, idx) => !used.has(idx)
-      && t.label === cap.label
-      && (cap.type === 'checkbox' ? t.el.type === 'checkbox' : cap.type === 'select' ? t.el.tagName === 'SELECT' : t.el.type !== 'checkbox'));
-    if (i < 0) continue;
-    used.add(i);
-    setValue(targets[i].el, cap);
+    const target = findTarget(cap);
+    if (!target) continue;
+    used.add(target.element);
+    setValue(target.element, cap);
     applied++;
   }
   return applied;

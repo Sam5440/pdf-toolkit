@@ -62,6 +62,7 @@ function enhanceSelect(sel) {
   trigger.type = 'button';
   trigger.className = 'sc-sel-trigger';
   trigger.setAttribute('aria-haspopup', 'listbox');
+  trigger.setAttribute('aria-expanded', 'false');
   trigger.append(valueEl, chevron);
 
   sel.setAttribute('data-sc-anchor', '');
@@ -144,12 +145,15 @@ function enhanceSelect(sel) {
   function positionPop() {
     if (!pop) return;
     const r = trigger.getBoundingClientRect();
-    pop.style.minWidth = `${r.width}px`;
+    const maxWidth = Math.max(0, window.innerWidth - 16);
+    pop.style.minWidth = `${Math.min(r.width, maxWidth)}px`;
+    pop.style.maxWidth = `${maxWidth}px`;
+    pop.style.boxSizing = 'border-box';
     const h = pop.offsetHeight;
     let top = r.bottom + 4;
     if (top + h > window.innerHeight - 8 && r.top - h - 4 > 8) top = r.top - h - 4;
     pop.style.top = `${top}px`;
-    pop.style.left = `${r.left}px`;
+    pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - Math.min(r.width, maxWidth) - 8))}px`;
   }
 
   function openPop() {
@@ -163,13 +167,18 @@ function enhanceSelect(sel) {
     document.body.appendChild(pop);
     positionPop();
     wrap.setAttribute('data-open', '');
+    trigger.setAttribute('aria-expanded', 'true');
     activeSelPop = { owner: sel, close: closePop, popEl: pop };
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', onViewport, true);
+    window.addEventListener('resize', onViewport);
     setActive(activeIdx, { focus: false });
   }
 
   function closePop() {
     if (pop) { pop.remove(); pop = null; }
     wrap.removeAttribute('data-open');
+    trigger.setAttribute('aria-expanded', 'false');
     if (activeSelPop?.owner === sel) activeSelPop = null;
     window.removeEventListener('scroll', onViewport, true);
     window.removeEventListener('resize', onViewport);
@@ -226,6 +235,7 @@ function enhanceSelect(sel) {
     if (['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
       e.preventDefault();
       openPop();
+      e.stopPropagation();
     }
   });
 
