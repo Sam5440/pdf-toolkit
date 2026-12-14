@@ -128,6 +128,7 @@ export function openTrayPreview(items, startIndex = 0) {
   let cur = Math.max(0, Math.min(items.length - 1, startIndex));
   let token = 0;
   let pagesIO = null;
+  let previewUrl = '';
 
   const wrap = document.createElement('div');
   wrap.className = 'pv-wrap';
@@ -140,7 +141,15 @@ export function openTrayPreview(items, startIndex = 0) {
   const box = openModal('', wrap);
   box.box.classList.add('modal-wide');
   const headTitle = box.box.querySelector('.modal-head > div');
-  const close = () => { pagesIO?.disconnect(); box.close(); };
+  const releasePreview = () => {
+    pagesIO?.disconnect();
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = '';
+  };
+  const close = () => {
+    releasePreview();
+    box.close();
+  };
 
   function renderSide() {
     side.innerHTML = '';
@@ -166,6 +175,10 @@ export function openTrayPreview(items, startIndex = 0) {
   async function renderMain() {
     const my = ++token;
     const it = items[cur];
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl);
+      previewUrl = '';
+    }
     headTitle.textContent = `预览 ${cur + 1}/${items.length} · ${it.name}`;
     main.querySelectorAll('.pv-page').forEach((s) => pagesIO?.unobserve(s));
     // 图片：直接显示；PDF：分页懒渲染
@@ -174,7 +187,8 @@ export function openTrayPreview(items, startIndex = 0) {
       const img = document.createElement('img');
       img.className = 'pv-img';
       img.alt = it.name;
-      img.src = URL.createObjectURL(it.file);
+      previewUrl = URL.createObjectURL(it.file);
+      img.src = previewUrl;
       main.appendChild(img);
       return;
     }
@@ -224,7 +238,7 @@ export function openTrayPreview(items, startIndex = 0) {
 
   renderSide();
   renderMain();
-  box.setOnClose(() => pagesIO?.disconnect());
+  box.setOnClose(releasePreview);
   return { close };
 }
 
@@ -338,7 +352,18 @@ function folderHeader(path, rerender) {
     else toast('请先进入一个工具页，再从暂存区选取文件', 'error');
   });
   addBtn.setAttribute('aria-label', `把文件夹 ${path} 全部文件加入编辑区`);
-  const zipBtn = button('ZIP', 'btn-ghost btn-xs', () => downloadZip(items, `${sanitizeFilename(path)}.zip`));
+  const zipBtn = button('ZIP', 'btn-ghost btn-xs', async () => {
+    zipBtn.disabled = true;
+    try {
+      const artifacts = items.map(item => ({ name: item.name, bytes: item.file }));
+      await downloadZip(artifacts, `${sanitizeFilename(path)}.zip`);
+    } catch (error) {
+      toast(`打包失败：${error.message}`, 'error');
+    } finally {
+      zipBtn.disabled = !items.length;
+    }
+  });
+  zipBtn.disabled = !items.length;
   zipBtn.setAttribute('aria-label', `打包下载文件夹 ${path}`);
   const renBtn = button('重命名', 'btn-ghost btn-xs', () => beginRename(head, path, rerender));
   renBtn.setAttribute('aria-label', `重命名文件夹 ${path}`);

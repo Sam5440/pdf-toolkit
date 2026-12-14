@@ -2,7 +2,7 @@
 // 上传与生成结果自动镜像到这里；PDF / 图片 / 其他产物均可入架。
 // 支持文件夹分组（类文件管理），全部内容经 IndexedDB（tray-store）持久化，
 // 刷新/重启浏览器后自动恢复。文件全部留在浏览器本机，不出网络。
-import { uid, sanitizeFilename } from './format.js';
+import { uid, sanitizeFilename, uniqueFilename } from './format.js';
 import { log } from './logs.js';
 
 /** 暂存项内部拖放的数据类型（dragstart/drop 约定） */
@@ -107,22 +107,27 @@ export function getTrayItem(id) { return items.find((i) => i.id === id) || null;
 
 /** 文件夹清单（含每个文件夹的条目统计），按名称排序；根目录不在其中 */
 export function trayFolders() {
+  const stats = new Map();
+  for (const item of items) {
+    if (!item.folder) continue;
+    const totals = stats.get(item.folder) || { count: 0, bytes: 0 };
+    totals.count++;
+    totals.bytes += item.size || 0;
+    stats.set(item.folder, totals);
+  }
   return [...folders.values()]
-    .map((f) => {
-      const members = items.filter((i) => i.folder === f.path);
-      return { path: f.path, count: members.length, bytes: members.reduce((s, i) => s + (i.size || 0), 0) };
-    })
+    .map(folder => ({ path: folder.path, count: 0, bytes: 0, ...stats.get(folder.path) }))
     .sort((a, b) => a.path.localeCompare(b.path, 'zh-Hans-CN'));
 }
 
 /** 新建文件夹（幂等）：返回是否新建 */
-export function createTrayFolder(path) {
+export function createTrayFolder(path, notify = true) {
   const p = normalizeFolderPath(path);
   if (!p) return false;
   if (folders.has(p)) return false;
   folders.set(p, { path: p, addedAt: Date.now() });
   if (persistEnabled) openStore().then((m) => m?.putFolder(p)).catch(() => {});
-  emit();
+  if (notify) emit();
   return true;
 }
 
@@ -131,7 +136,7 @@ export function setTrayItemFolder(id, folderPath) {
   const it = getTrayItem(id);
   if (!it) return false;
   const p = normalizeFolderPath(folderPath);
-  if (p && !folders.has(p)) createTrayFolder(p);
+  if (p && !folders.has(p)) createTrayFolder(p, false);
   it.folder = p;
   persistPut(it);
   emit();
@@ -145,6 +150,10 @@ export function renameTrayFolder(oldPath, newPathRaw) {
   if (!from || !to || from === to) return 0;
   if (to === from || to.startsWith(`${from}/`)) return 0; // 不能移进自己的子目录
   if (folders.has(to)) return 0; // 目标已存在，避免合并歧义
+  const renames = [...folders.keys()]
+    .filter(path => path === from || path.startsWith(`${from}/`))
+    .map(path => ({ from: path, to: to + path.slice(from.length) }));
+  if (!renames.length || renames.some(rename => folders.has(rename.to) || rename.to.length > 80)) return 0;
   const affected = [];
   for (const it of items) {
     if (it.folder === from || it.folder?.startsWith(`${from}/`)) {
@@ -153,14 +162,11 @@ export function renameTrayFolder(oldPath, newPathRaw) {
     }
   }
   // 文件夹本体（含子路径）改名
-  for (const p of [...folders.keys()]) {
-    if (p === from || p.startsWith(`${from}/`)) {
-      const np = to + p.slice(from.length);
-      folders.delete(p);
-      folders.set(np, { path: np, addedAt: Date.now() });
-    }
+  for (const rename of renames) {
+    folders.delete(rename.from);
+    folders.set(rename.to, { path: rename.to, addedAt: Date.now() });
   }
-  persistFolderRewrite(affected);
+  persistFolderRewrite(affected, renames);
   emit();
   return affected.length;
 }
@@ -185,15 +191,14 @@ export function removeTrayFolder(path) {
 }
 
 /** 文件夹改名/条目移动后批量重写持久层 */
-function persistFolderRewrite(affectedItems) {
+function persistFolderRewrite(affectedItems, renames) {
   if (!persistEnabled) return;
   openStore().then(async (m) => {
     if (!m) return;
     await m.updateFolders(affectedItems.map((it) => ({
       id: it.id, name: it.name, mime: it.mime, size: it.size,
       blob: it.file, addedAt: it.addedAt, source: it.source, folder: it.folder,
-    })));
-    for (const f of folders.values()) await m.putFolder(f.path);
+    })), renames);
   }).catch(() => { /* 存储层已记日志 */ });
 }
 
@@ -202,7 +207,14 @@ function persistFolderRewrite(affectedItems) {
  * @param {File|Blob} file
  * @param {{source?:'upload'|'result', name?:string, mime?:string, folder?:string}} meta
  */
-export function addToTray(file, { source = 'upload', name, mime, folder } = {}) {
+export function addToTray(file, meta = {}) {
+  const before = items.length;
+  const item = appendItem(file, meta);
+  if (items.length !== before) emit();
+  return item;
+}
+
+function appendItem(file, { source = 'upload', name, mime, folder } = {}) {
   if (file.__trayId) {
     const existing = getTrayItem(file.__trayId);
     if (existing) return existing;
@@ -220,10 +232,9 @@ export function addToTray(file, { source = 'upload', name, mime, folder } = {}) 
   };
   try { file.__trayId = item.id; } catch { /* 只读对象忽略 */ }
   items.push(item);
-  if (item.folder && !folders.has(item.folder)) createTrayFolder(item.folder);
+  if (item.folder && !folders.has(item.folder)) createTrayFolder(item.folder, false);
   persistPut(item);
   enforceQuota();
-  emit();
   return item;
 }
 
@@ -235,10 +246,12 @@ export function addToTray(file, { source = 'upload', name, mime, folder } = {}) 
  */
 export function addFilesToTray(files, meta = {}) {
   const added = [];
+  const before = items.length;
   for (const f of files || []) {
     if (!f || (f.size ?? 0) < 0) continue;
-    added.push(addToTray(f, meta));
+    added.push(appendItem(f, meta));
   }
+  if (items.length !== before) emit();
   return added;
 }
 
@@ -251,18 +264,23 @@ export function addFilesToTray(files, meta = {}) {
 export function addResultArtifacts(artifacts, opts = {}) {
   if (!Array.isArray(artifacts)) return 0;
   const added = [];
+  const used = new Map();
   for (const a of artifacts) {
     if (!a || a.bytes == null) continue;
-    const mime = inferMime(a.name, a.mime);
-    const blob = a.bytes instanceof Blob ? a.bytes : new Blob([a.bytes], { type: mime });
-    const file = a.bytes instanceof File
+    const name = uniqueFilename(a.name, used);
+    if (a.name !== name) a.name = name;
+    const mime = inferMime(name, a.mime || a.bytes.type);
+    const file = a.bytes instanceof File && a.bytes.name === name
       ? a.bytes
-      : new File([blob], a.name, { type: mime });
+      : new File([a.bytes], name, { type: mime });
     const before = items.length;
-    const item = addToTray(file, { source: 'result', name: a.name, mime, folder: opts.folder });
+    const item = appendItem(file, { source: 'result', name, mime, folder: opts.folder });
     if (items.length > before) added.push(item);
   }
-  if (added.length) autoDownloadAdded(added, opts.folder || '');
+  if (added.length) {
+    emit();
+    autoDownloadAdded(added, opts.folder || '');
+  }
   return added.length;
 }
 
@@ -276,8 +294,10 @@ async function autoDownloadAdded(addedItems, folder) {
     const { downloadArtifact, downloadZip } = await import('./download.js');
     const arts = addedItems.map((it) => ({ name: it.name, mime: it.mime, bytes: it.file }));
     if (arts.length === 1) downloadArtifact(arts[0]);
-    else downloadZip(arts, `${sanitizeFilename(folder || '输出文件')}.zip`);
-  } catch { /* 自动下载失败不影响产物 */ }
+    else await downloadZip(arts, `${sanitizeFilename(folder || '输出文件')}.zip`);
+  } catch (error) {
+    log('tray', '自动下载失败，可从结果区重新下载', { level: 'warn', detail: error.message });
+  }
 }
 
 /** 重命名暂存项：重建同名 File（file.name 只读）使新名称同步传导到编辑区/产物命名，
@@ -332,12 +352,16 @@ export async function hydrateTray() {
     const known = new Set(items.map((i) => i.id));
     for (const rec of recs) {
       if (known.has(rec.id)) continue;
+      const name = rec.name || rec.blob?.name || '未命名文件';
+      const mime = rec.mime || rec.blob?.type || '';
+      const file = rec.blob instanceof File && rec.blob.name === name ? rec.blob : new File([rec.blob], name, { type: mime });
+      file.__trayId = rec.id;
       items.push({
         id: rec.id,
-        name: rec.name || rec.blob?.name || '未命名文件',
+        name,
         size: rec.size ?? rec.blob?.size ?? 0,
-        mime: rec.mime || rec.blob?.type || '',
-        file: rec.blob,
+        mime,
+        file,
         addedAt: rec.addedAt || Date.now(),
         source: 'restored',
         folder: rec.folder || '',

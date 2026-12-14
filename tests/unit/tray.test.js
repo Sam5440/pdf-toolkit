@@ -68,6 +68,16 @@ describe('addToTray / addFilesToTray', () => {
 });
 
 describe('addResultArtifacts（引擎产物入口）', () => {
+  it('整批入架只刷新一次，包括创建文件夹', () => {
+    const listener = vi.fn();
+    const unsubscribe = onTrayChange(listener);
+    const artifacts = Array.from({ length: 40 }, (_, index) => ({ name: `${index}.png`, bytes: new Uint8Array([index]) }));
+    addResultArtifacts(artifacts, { folder: '全部页面' });
+    unsubscribe();
+    expect(trayCount()).toBe(40);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
   it('PDF/图片产物包装为 File 入架，缺失字节跳过', () => {
     const n = addResultArtifacts([
       { name: '合并.pdf', mime: 'application/pdf', bytes: new Uint8Array([1, 2, 3]) },
@@ -165,7 +175,7 @@ describe('renameTrayItem（暂存项重命名）', () => {
     expect(fn).toHaveBeenCalledTimes(1);
   });
 
-  it('允许重命名为同名不同扩展名；暂存区允许出现同名文件', () => {
+  it('暂存区重命名允许同名文件；打包下载单独处理重名', () => {
     const a = addToTray(pdfFile('a.pdf'));
     const b = addToTray(pdfFile('c.pdf'));
     expect(renameTrayItem(a.id, '新名字.pdf')).toBe(true);

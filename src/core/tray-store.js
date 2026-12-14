@@ -64,10 +64,20 @@ export async function deleteItem(id) {
 }
 
 /** 批量更新 folder 字段（文件夹重命名/移动用） */
-export async function updateFolders(records) {
+export async function updateFolders(records, renames = []) {
   const db = await openDB();
-  const os = store(db, ITEMS, 'readwrite');
-  await Promise.all(records.map((rec) => req2p(os.put(rec))));
+  const transaction = db.transaction([ITEMS, FOLDERS], 'readwrite');
+  const items = transaction.objectStore(ITEMS);
+  const folders = transaction.objectStore(FOLDERS);
+  for (const record of records) items.put(record);
+  for (const rename of renames) {
+    folders.delete(rename.from);
+    folders.put({ path: rename.to, addedAt: Date.now() });
+  }
+  await new Promise((resolve, reject) => {
+    transaction.oncomplete = resolve;
+    transaction.onabort = () => reject(transaction.error);
+  });
 }
 
 export async function clearItems() {

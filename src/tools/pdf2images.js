@@ -26,19 +26,31 @@ registerTool({
       multiple: false,
       accept: 'application/pdf,.pdf',
       acceptHint: '选择单个 PDF，每页导出为一张图片',
-      async onAdd(added) {
-        if (!added.length) return;
-        state.doc = added[added.length - 1];
-        state.pageCount = 0;
-        try {
-          const info = await ensureDoc(state.doc);
-          state.pageCount = info.pageCount;
-        } catch (e) {
-          toast(e.message, 'error');
-        }
-        renderPreview();
-      },
+      onAdd: syncDocument,
+      onRemove: syncDocument,
     });
+
+    async function syncDocument() {
+      const doc = panel.docs().at(-1) ?? null;
+      if (doc === state.doc) return;
+      state.doc = doc;
+      state.pageCount = 0;
+      goBtn.disabled = true;
+      resultBox.replaceChildren();
+      renderPreview();
+      if (!doc) return;
+      try {
+        const info = await ensureDoc(doc);
+        if (doc !== state.doc) return;
+        state.pageCount = info.pageCount;
+        goBtn.disabled = false;
+        renderPreview();
+      } catch (error) {
+        if (doc !== state.doc) return;
+        previewChips.textContent = `读取失败：${error.message}`;
+        toast(error.message, 'error');
+      }
+    }
 
     // ---- 参数 ----
     const controls = document.createElement('div');
@@ -58,12 +70,17 @@ registerTool({
       { value: 'jpeg', label: 'JPEG（体积小）' },
     ], 'png');
     const dpiInp = numberInput(150, { min: 72, max: 300, step: 1 });
-    const qInp = numberInput(0.92, { min: 0.05, max: 1, step: 0.05 });
+    const qInp = numberInput(0.92, { min: 0.05, max: 1, step: 0.01 });
+    const qualityField = field('JPEG 质量（0.05-1，仅 JPEG 生效）', qInp);
+    qualityField.style.display = 'none';
+    fmtSel.addEventListener('change', () => {
+      qualityField.style.display = fmtSel.value === 'jpeg' ? '' : 'none';
+    });
 
     body.append(
       pagesField,
       row(field('格式', fmtSel), field('DPI（72-300）', dpiInp)),
-      field('JPEG 质量（0.05-1，仅 JPEG 生效）', qInp),
+      qualityField,
     );
     controls.appendChild(body);
 
@@ -125,6 +142,7 @@ registerTool({
     // ---- 执行 ----
     const goBtn = button('开始转换', 'btn-primary', () => doConvert());
     goBtn.style.cssText = 'width:100%;margin-top:14px';
+    goBtn.disabled = true;
 
     const resultBox = document.createElement('div');
     resultBox.style.marginTop = '14px';
@@ -137,9 +155,10 @@ registerTool({
       if (!doc) { toast('请先选择 PDF 文件', 'error'); return; }
       const dpi = Math.round(Number(dpiInp.value) || 0);
       if (dpi < 72 || dpi > 300) { toast('DPI 需在 72-300 之间', 'error'); return; }
-      let quality = Number(qInp.value);
-      if (!Number.isFinite(quality)) quality = 0.92;
-      quality = Math.min(1, Math.max(0.05, quality));
+      const quality = fmtSel.value === 'jpeg' ? Number(qInp.value) : 0.92;
+      if (!(quality >= 0.05 && quality <= 1)) { toast('JPEG 质量需在 0.05-1 之间', 'error'); return; }
+      const options = { pages: pagesInp.value.trim() || 'all', dpi, format: fmtSel.value, quality };
+      const form = capturePageForm();
       const pc = progressCard();
       resultBox.appendChild(pc.el);
       goBtn.disabled = true;
@@ -147,26 +166,24 @@ registerTool({
       try {
         const res = await run('pdf.toImages', {
           docId: doc.id,
-          pages: pagesInp.value.trim() || 'all',
-          dpi,
-          format: fmtSel.value,
-          quality,
+          ...options,
           bg: '#ffffff',
         }, {
           trayFolder: `PDF 转图片 · ${doc.name.replace(/\.pdf$/i, '')}`,
           onProgress: (p) => pc.set(p.total ? (p.done / p.total) * 100 : 0, p.stage || '渲染中…'),
         }, new Map([[doc.id, doc]]));
         pc.done();
-        renderResult(res, doc, dpi, Date.now() - t0);
+        if (state.doc === doc) renderResult(res, doc, options, form, Date.now() - t0);
       } catch (e) {
+        if (state.doc !== doc) return;
         pc.error(e.message);
         if (e.code !== 'ERR_CANCELLED') toast(e.message, 'error');
       } finally {
-        goBtn.disabled = false;
+        if (state.doc === doc) goBtn.disabled = false;
       }
     }
 
-    function renderResult(res, doc, dpi, ms) {
+    function renderResult(res, doc, options, form, ms) {
       const arts = res.artifacts || [];
       const card = document.createElement('div');
       card.className = 'card';
@@ -175,7 +192,7 @@ registerTool({
       const kv = document.createElement('div');
       kv.className = 'kv';
       kv.appendChild(iconNode('success'));
-      kv.appendChild(document.createTextNode(` 转换完成：${arts.length} 张图片 · ${dpi} DPI · ${res.summary?.format === 'jpeg' ? 'JPEG' : 'PNG'} · 用时 ${Math.round(ms / 100) / 10}s`));
+      kv.appendChild(document.createTextNode(` 转换完成：${arts.length} 张图片 · ${options.dpi} DPI · ${res.summary?.format === 'jpeg' ? 'JPEG' : 'PNG'} · 用时 ${Math.round(ms / 100) / 10}s`));
       ib.appendChild(kv);
       const w = warningsBox(res.warnings);
       if (w) ib.appendChild(w);
@@ -217,10 +234,10 @@ registerTool({
       recordTaskOrButton({
         tool: 'pdf2images', toolName: 'PDF 转图片',
         docNames: [doc.name],
-        options: { pages: pagesInp.value.trim() || 'all', dpi, format: fmtSel.value },
+        options,
         docs: [doc],
         outputs: arts.map((a) => ({ name: a.name, mime: a.mime, size: a.bytes.byteLength, blob: new Blob([a.bytes], { type: a.mime }) })),
-        form: capturePageForm(),
+        form,
       }).then((recBtn) => {
         if (recBtn) actions.appendChild(recBtn);
         else ib.appendChild(recordNote());

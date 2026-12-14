@@ -52,9 +52,10 @@ export function resultCard(p) {
     const nm = document.createElement('div');
     nm.className = 'ra-name';
     nm.textContent = art.name;
+    nm.title = art.name;
     const meta = document.createElement('div');
     meta.className = 'ra-meta';
-    meta.textContent = `${arts.length > 1 ? `${i + 1} · ` : ''}${fmtBytes(art.bytes.byteLength)}`;
+    meta.textContent = `${arts.length > 1 ? `${i + 1} · ` : ''}${fmtBytes(art.bytes.byteLength ?? art.bytes.size ?? 0)}`;
     info.append(nm, meta);
     rowEl.append(ico, info, shareArtifactButton(art), copyArtifactButton(art), button('下载', 'btn-outline btn-sm', () => downloadArtifact(art)));
     list.appendChild(rowEl);
@@ -96,9 +97,9 @@ export function resultCard(p) {
 export function runWithProgress(container, fn) {
   const box = document.createElement('div');
   box.style.marginTop = '14px';
-  container.appendChild(box);
   return async () => {
-    box.textContent = '';
+    container.replaceChildren(box);
+    box.replaceChildren();
     const pc = progressCard();
     box.appendChild(pc.el);
     pc.set(5, '开始处理…');
