@@ -213,6 +213,23 @@ def alpha_png_bytes():
     return buf.getvalue()
 
 
+def marked_image_bytes(oriented=False):
+    from PIL import Image, ImageDraw
+
+    image = Image.new("RGB", (240, 160), "white")
+    drawing = ImageDraw.Draw(image)
+    drawing.rectangle((20, 20, 119, 139), (198, 40, 40))
+    drawing.rectangle((120, 20, 219, 139), (40, 90, 200))
+    buffer = io.BytesIO()
+    if oriented:
+        exif = Image.Exif()
+        exif[274] = 6
+        image.save(buffer, "JPEG", quality=95, exif=exif)
+    else:
+        image.save(buffer, "PNG")
+    return buffer.getvalue()
+
+
 def docx_bytes():
     """结构化 DOCX：标题、段落、表格（Office 工具用）"""
     import docx as docxlib
@@ -805,6 +822,8 @@ def main():
         # 图片编辑簇：两张不同尺寸纯色图（拼接布局/裁剪/叠加的尺寸与像素采样断言）
         "red.png": solid_png_bytes((240, 160), (198, 40, 40)),
         "blue.png": solid_png_bytes((320, 200), (40, 90, 200)),
+        "border.png": marked_image_bytes(),
+        "oriented.jpg": marked_image_bytes(oriented=True),
         # 设置 → 外挂字体：真实 TTF 上传链路
         "testfont.ttf": fixture_font_bytes(),
         # 移除字体嵌入限制：fsType=2 迷你字体 + GBK 名 zip

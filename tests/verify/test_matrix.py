@@ -248,12 +248,17 @@ def test_pdf2images_png_150dpi_count_and_size():
     pw, ph = doc[0].rect.width * 150 / 72, doc[0].rect.height * 150 / 72
     for _, data in items:
         im = Image.open(io.BytesIO(data))
+        assert im.info.get('dpi') == pytest.approx((150, 150), abs=0.02)
         assert abs(im.width - pw) <= 3 and abs(im.height - ph) <= 3, f"150DPI 尺寸应≈{pw:.0f}x{ph:.0f}，实际 {im.size}"
 
 
 def test_pdf2images_jpeg_range_2_files():
     items = _zip_files("matrix-p2i-jpeg-q05.zip", (".jpg", ".jpeg"))
     assert len(items) == 2
+    for _, data in items:
+        with Image.open(io.BytesIO(data)) as image:
+            assert image.format == 'JPEG'
+            assert image.info.get('dpi') == (150, 150)
 
 
 def test_extract_raw_has_images():

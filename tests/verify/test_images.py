@@ -22,6 +22,37 @@ def test_images2pdf():
     d.close()
 
 
+def test_photo_pdf_rotation():
+    import fitz
+
+    with fitz.open(find_artifact('photo-oriented.pdf')) as document:
+        pixels = document[0].get_pixmap(dpi=96)
+        assert (pixels.width, pixels.height) == (160, 240)
+        assert pixels.pixel(80, 60)[0] > 185
+        assert pixels.pixel(80, 180)[2] > 185
+
+
+def test_photo_pdf_cover_margin():
+    import fitz
+
+    with fitz.open(find_artifact('photo-margin.pdf')) as document:
+        pixels = document[0].get_pixmap(dpi=72)
+        for point in [(12, 300), (420, 12), (830, 300), (420, 583)]:
+            assert min(pixels.pixel(*point)) > 245
+        for point in [(25, 300), (420, 25), (815, 300), (420, 569)]:
+            assert pixels.pixel(*point)[1] < 50
+
+
+def test_pdf_tiff_resolution():
+    from PIL import Image
+
+    with Image.open(find_artifact('convert-pdf2tiff.tiff')) as image:
+        assert image.n_frames == 3
+        for index in range(image.n_frames):
+            image.seek(index)
+            assert image.info.get('dpi') == (150, 150)
+
+
 def test_pdf2images_zip():
     """PDF 转图片 ZIP：内含 PNG/JPEG，Pillow 可打开、尺寸>0。"""
     from PIL import Image
