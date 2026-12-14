@@ -4,6 +4,8 @@
 import * as pdfLib from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { inflate } from 'fflate';
+import { withImageDpi } from './image-dpi.js';
+import { jpegTransform } from './jpeg-orientation.js';
 
 import * as geometry from './geometry.js';
 import { parsePageRange, splitGroups } from './pagerange.js';
@@ -259,7 +261,7 @@ export async function pdfjsOpen(entry) {
 // 渲染（pdf.js + OffscreenCanvas → ImageBitmap）
 // ---------------------------------------------------------------------------
 
-export async function renderPageBitmap(entry, pageNo, { dpi = 110, gray = false, bg = null, maxPixels = 4096 * 4096 } = {}) {
+export async function renderPageBitmap(entry, pageNo, { dpi = 110, gray = false, bg = null, maxPixels = 4096 * 4096, asCanvas = false } = {}) {
   const pjs = await getPdfjs();
   // 渲染前等内置中文字体就位（限时 3s：冷启动慢网络也不明显阻塞；超时后字体
   // 仍会在后台注册完成，只影响本次渲染的未嵌入中文字体命中）
@@ -289,6 +291,7 @@ export async function renderPageBitmap(entry, pageNo, { dpi = 110, gray = false,
     }
     ctx.putImageData(img, 0, 0);
   }
+  if (asCanvas) return { canvas, scale };
   const bitmap = canvas.transferToImageBitmap();
   return { bitmap, width: canvas.width, height: canvas.height, visualW: vp0.width, visualH: vp0.height, scale };
 }
@@ -1067,7 +1070,7 @@ function pdfNum(n) {
 // 图像工具
 // ---------------------------------------------------------------------------
 
-async function embedImageAny(doc, bytes, mime) {
+async function embedImageAny(doc, bytes, mime, name) {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const type = (mime || '').toLowerCase();
   const isJpg = type.includes('jpeg') || type.includes('jpg') || (u8[0] === 0xFF && u8[1] === 0xD8);
@@ -1075,12 +1078,7 @@ async function embedImageAny(doc, bytes, mime) {
   if (isJpg) { try { return await doc.embedJpg(u8); } catch { /* 走解码路径 */ } }
   if (isPng) { try { return await doc.embedPng(u8); } catch { /* 走解码路径 */ } }
   // 浏览器解码（webp/gif/bmp/avif/jpeg/png）→ 重编码
-  let bmp;
-  try {
-    bmp = await createImageBitmap(new Blob([u8], { type: type || 'application/octet-stream' }), { imageOrientation: 'from-image' });
-  } catch {
-    throw toolkitError('ERR_UNSUPPORTED', '浏览器无法解码该图片格式（TIFF 等请先转换为 PNG/JPG）');
-  }
+  const bmp = await decodeImage(u8, type, name);
   const canvas = new OffscreenCanvas(bmp.width, bmp.height);
   const ctx = canvas.getContext('2d');
   ctx.drawImage(bmp, 0, 0);
@@ -1104,8 +1102,15 @@ handlers['images.toPdf'] = async ({ images, paper = 'auto', orientation = 'auto'
   for (let i = 0; i < images.length; i++) {
     checkAbort();
     const im = images[i];
-    const bmp = await decodeImage(im.bytes, im.mime, im.name);
-    const pxW = bmp.width, pxH = bmp.height;
+    let transform = jpegTransform(im.bytes);
+    let img;
+    if (transform) {
+      try { img = await doc.embedJpg(im.bytes); }
+      catch { transform = null; }
+    }
+    img ??= await embedImageAny(doc, im.bytes, im.mime, im.name);
+    const pxW = transform?.swap ? img.height : img.width;
+    const pxH = transform?.swap ? img.width : img.height;
     const imgW = pxW * 72 / 96, imgH = pxH * 72 / 96; // 图片按 96 DPI 换算的自然尺寸（pt）
     let pw, ph;
     if (paper === 'auto') {
@@ -1120,10 +1125,13 @@ handlers['images.toPdf'] = async ({ images, paper = 'auto', orientation = 'auto'
       if (landscape) [w0, h0] = [h0, w0];
       pw = w0; ph = h0;
     }
+    const inset = paper === 'auto' ? 0 : margin;
+    if (!Number.isFinite(inset) || inset < 0 || inset * 2 >= Math.min(pw, ph)) {
+      throw toolkitError('ERR_RANGE', '页边距需为非负数，且小于纸张短边的一半');
+    }
     const page = doc.addPage([pw, ph]);
-    const availW = paper === 'auto' ? pw : Math.max(1, pw - margin * 2);
-    const availH = paper === 'auto' ? ph : Math.max(1, ph - margin * 2);
-    const img = await embedImageAny(doc, im.bytes, im.mime);
+    const availW = pw - inset * 2;
+    const availH = ph - inset * 2;
     let drawW, drawH;
     if (fit === 'cover') {
       // 填充裁切：等比缩放到完全覆盖可用区，居中放置，超出页面部分被裁掉（无留白）
@@ -1135,10 +1143,17 @@ handlers['images.toPdf'] = async ({ images, paper = 'auto', orientation = 'auto'
       drawW = imgW * s; drawH = imgH * s;
     }
     if (bg) page.drawRectangle({ x: 0, y: 0, width: pw, height: ph, color: pdfLib.rgb(...hexParts(bg)) });
-    page.drawImage(img, {
-      x: (pw - drawW) / 2, y: (ph - drawH) / 2, width: drawW, height: drawH,
-    });
-    bmp.close();
+    page.pushOperators(pdfLib.pushGraphicsState());
+    if (fit === 'cover' && inset > 0) {
+      page.pushOperators(pdfLib.rectangle(inset, inset, availW, availH), pdfLib.clip(), pdfLib.endPath());
+    }
+    page.pushOperators(pdfLib.translate(pw / 2, ph / 2));
+    if (transform) {
+      page.pushOperators(pdfLib.concatTransformationMatrix(...transform.matrix, 0, 0));
+      if (transform.swap) [drawW, drawH] = [drawH, drawW];
+    }
+    page.drawImage(img, { x: -drawW / 2, y: -drawH / 2, width: drawW, height: drawH });
+    page.pushOperators(pdfLib.popGraphicsState());
     progress({ done: i + 1, total: images.length, stage: `写入 ${im.name || i + 1}` });
   }
   const bytes = await doc.save({ useObjectStreams: true });
@@ -1165,22 +1180,24 @@ handlers['pdf.toImages'] = async ({ docId, pages, dpi = 150, format = 'png', qua
   if (!range.ok) throw toolkitError('ERR_RANGE', range.error);
   const base = e.name.replace(/\.pdf$/i, '');
   const artifacts = [];
+  const warnings = [];
+  const type = format === 'jpeg' ? 'image/jpeg' : 'image/png';
   for (let i = 0; i < range.pages.length; i++) {
     checkAbort();
     const p = range.pages[i];
-    const r = await renderPageBitmap(e, p, { dpi, bg: format === 'jpeg' ? bg : null, maxPixels: LIMITS.maxRenderPixels });
-    const canvas = new OffscreenCanvas(r.width, r.height);
-    canvas.getContext('2d').drawImage(r.bitmap, 0, 0);
-    r.bitmap.close();
-    const blob = await canvas.convertToBlob({ type: format === 'jpeg' ? 'image/jpeg' : 'image/png', quality });
-    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const { canvas, scale } = await renderPageBitmap(e, p, { dpi, bg: format === 'jpeg' ? bg : null, maxPixels: LIMITS.maxRenderPixels, asCanvas: true });
+    const actualDpi = scale * 72;
+    if (actualDpi < dpi - 0.01) warnings.push(`第 ${p + 1} 页受单页像素上限限制，按 ${Math.round(actualDpi)} DPI 导出`);
+    const blob = await canvas.convertToBlob({ type, quality });
+    if (blob.type !== type) throw toolkitError('ERR_UNSUPPORTED', `当前浏览器不支持导出 ${format.toUpperCase()}`);
+    const bytes = withImageDpi(new Uint8Array(await blob.arrayBuffer()), actualDpi);
     artifacts.push({
       name: `${base}_p${String(p + 1).padStart(3, '0')}.${format === 'jpeg' ? 'jpg' : 'png'}`,
       mime: blob.type, bytes,
     });
     progress({ done: i + 1, total: range.pages.length, stage: `渲染第 ${p + 1} 页` });
   }
-  return { artifacts, summary: { pages: range.pages.length, dpi, format } };
+  return { artifacts, warnings, summary: { pages: range.pages.length, dpi, format } };
 };
 
 // --- 嵌入图像提取 ---
