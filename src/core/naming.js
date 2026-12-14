@@ -3,7 +3,7 @@
 // 引擎 run() 的结果在镜像暂存区前统一改名（engine.js finish）；
 // 不经过引擎的客户端产物由各工具用 buildOutputName 命名。
 import { getSettings } from './settings.js';
-import { sanitizeFilename, baseName, extOf } from './format.js';
+import { sanitizeFilename, baseName, extOf, uniqueFilename } from './format.js';
 
 export const DEFAULT_NAMING_TEMPLATE = '{name}-{op}-{params}-{time}';
 export const NAMING_PARAM_MAX = 10;
@@ -53,7 +53,7 @@ const OP_LABELS = {
 
 /** 参数串中跳过的键：文档句柄/源名 / 大字节负载 / 整块结构 / 派生命名（可读性与体积） */
 const SKIP_ARG_RE = /^(docIds?|baseDocId|overlayDocId|baseName|name|bytes|imageBytes|fontPacks|customFonts|limits|vars|spec|layers|edits|items|objects|blocks|fields|bookmarks|imageMime)$/i;
-const SECRET_RE = /pass|secret|token/i;
+const SECRET_RE = /pass|pw|secret|token/i;
 
 export function opLabel(op) {
   return OP_LABELS[String(op || '')] || String(op || '').split('.').pop() || '处理';
@@ -100,12 +100,11 @@ export function getNamingTemplate() {
  */
 export function buildOutputName(p = {}) {
   const tpl = p.template || getNamingTemplate();
-  let out = String(tpl)
-    .replaceAll('{name}', baseName(p.name ?? '') || '文档')
-    .replaceAll('{op}', p.op || '处理')
-    .replaceAll('{params}', p.params || '')
-    .replaceAll('{time}', p.time ?? timeToken()) // 客户端直接调用时缺省为当前时间
-    .replaceAll('{i}', p.index ?? '');
+  const tokens = {
+    name: baseName(p.name ?? '') || '文档', op: p.op || '处理', params: p.params || '',
+    time: p.time ?? timeToken(), i: p.index ?? '',
+  };
+  let out = String(tpl).replace(/\{(name|op|params|time|i)\}/g, (_, key) => tokens[key]);
   out = out.replace(/-{2,}/g, '-').replace(/^-+|-+$/g, '').trim();
   return sanitizeFilename(out);
 }
@@ -113,26 +112,19 @@ export function buildOutputName(p = {}) {
 /** 从引擎产物名提取逐项区分段（如 p001 / 第1-3页 / 图02）：去扩展名后剥掉来源 base 前缀 */
 export function artifactDiscriminator(artName, base) {
   if (!base) return '';
-  const stem = baseName(artName ?? '');
+  const stem = String(artName ?? '').replace(/\.[^.]+$/, '');
   if (!stem.startsWith(base)) return '';
   const rest = stem.slice(base.length).replace(/^[_\-\s]+/, '');
   return rest ? sanitizeFilename(rest) : '';
 }
 
-function uniqueName(name, ext, used) {
-  const n = used.get(name) || 0;
-  used.set(name, n + 1);
-  if (n === 0) return ext ? `${name}.${ext}` : name;
-  return ext ? `${name}(${n + 1}).${ext}` : `${name}(${n + 1})`;
-}
-
-function sourceBaseName(docs, args) {
+function sourceFilename(docs, args) {
   let id = args?.docId;
   if (!id && Array.isArray(args?.docIds) && args.docIds.length) id = args.docIds[0];
   if (!id && Array.isArray(args?.items) && args.items.length) id = args.items[0]?.docId;
   if (!id) id = args?.baseDocId;
   const doc = id && docs?.get ? docs.get(id) : null;
-  return doc?.name ? baseName(doc.name) : '';
+  return doc?.name || '';
 }
 
 /**
@@ -144,26 +136,27 @@ function sourceBaseName(docs, args) {
 export function applyNamingToArtifacts(artifacts, ctx = {}) {
   if (!Array.isArray(artifacts) || !artifacts.length) return artifacts;
   const { op, args = {}, docs = null } = ctx;
-  const base = sourceBaseName(docs, args);
+  const source = sourceFilename(docs, args);
+  const base = source.replace(/\.[^.]+$/, '');
+  const template = ctx.template || getNamingTemplate();
   const params = paramsToken(args);
   const time = timeToken(ctx.now ? new Date(ctx.now) : undefined);
   const multi = artifacts.length > 1;
   const used = new Map();
-  artifacts.forEach((a, i) => {
-    if (!a || a.name == null) return;
-    const ext = extOf(a.name);
-    let nm = buildOutputName({
-      name: base || a.name,
+  artifacts.forEach((artifact, position) => {
+    if (!artifact || artifact.name == null) return;
+    const ext = extOf(artifact.name);
+    const index = String(position + 1).padStart(2, '0');
+    const stem = buildOutputName({
+      name: source || artifact.name,
       op: opLabel(op),
       params,
       time,
-      template: ctx.template,
+      template,
+      index,
     });
-    if (multi) {
-      const disc = base ? artifactDiscriminator(a.name, base) : '';
-      nm = `${nm}-${disc || String(i + 1).padStart(2, '0')}`;
-    }
-    a.name = uniqueName(nm, ext, used);
+    const discriminator = multi && !template.includes('{i}') ? artifactDiscriminator(artifact.name, base) || index : '';
+    artifact.name = uniqueFilename(ext ? `${stem}.${ext}` : stem, used, discriminator && !template.includes('{i}') ? discriminator : '');
   });
   return artifacts;
 }

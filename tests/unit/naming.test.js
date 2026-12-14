@@ -5,6 +5,7 @@ import {
   opLabel, paramsToken, timeToken, buildOutputName,
   artifactDiscriminator, applyNamingToArtifacts,
 } from '../../src/core/naming.js';
+import { sanitizeFilename, uniqueFilename } from '../../src/core/format.js';
 
 describe('opLabel', () => {
   it('已知 op 映射中文操作名，未知 op 回退末段', () => {
@@ -52,6 +53,18 @@ describe('timeToken', () => {
 });
 
 describe('buildOutputName', () => {
+  it('原文件名中的美元符号和模板字样按字面保留', () => {
+    expect(buildOutputName({ name: '账单$&{op}.pdf', op: '合并', template: '{name}-{op}' })).toBe('账单$&{op}-合并');
+  });
+
+  it('长文件名保留扩展名并完整截断 Unicode 字符', () => {
+    const name = sanitizeFilename(`${'测试📄'.repeat(60)}.docx`);
+    expect(name).toMatch(/\.docx$/);
+    expect(name.length).toBeLessThanOrEqual(120);
+    expect(new TextEncoder().encode(name).length).toBeLessThanOrEqual(255);
+    expect(name.isWellFormed()).toBe(true);
+  });
+
   it('默认模板：原名-操作-参数-时间', () => {
     expect(buildOutputName({
       name: '报告.pdf', op: '压缩', params: 'quality=70', time: '20261007-1508',
@@ -77,6 +90,16 @@ describe('buildOutputName', () => {
   });
 });
 
+describe('uniqueFilename', () => {
+  it('avoids collisions with both generated and explicit numbered names', () => {
+    const used = new Map();
+    expect(uniqueFilename('x.jpg', used)).toBe('x.jpg');
+    expect(uniqueFilename('x.jpg', used)).toBe('x(2).jpg');
+    expect(uniqueFilename('x(2).jpg', used)).toBe('x(3).jpg');
+    expect(uniqueFilename('x.jpg', used)).toBe('x(4).jpg');
+  });
+});
+
 describe('artifactDiscriminator', () => {
   it('从引擎产物名剥离 base 前缀提取区分段', () => {
     expect(artifactDiscriminator('报告_p001_图01.png', '报告')).toBe('p001_图01');
@@ -89,6 +112,26 @@ describe('artifactDiscriminator', () => {
 
 describe('applyNamingToArtifacts', () => {
   const docs = new Map([['doc_1', { name: '报告.pdf' }]]);
+
+  it('多点文件名只去掉最后一个扩展名，自定义序号不重复追加', () => {
+    const artifacts = [{ name: '合同.v2_p001.png' }, { name: '合同.v2_p002.png' }];
+    applyNamingToArtifacts(artifacts, {
+      op: 'pdf.toImages', args: { docId: 'source' }, docs: new Map([['source', { name: '合同.v2.pdf' }]]),
+      template: '{i}_{name}',
+    });
+    expect(artifacts.map(artifact => artifact.name)).toEqual(['01_合同.v2.png', '02_合同.v2.png']);
+  });
+
+  it('超长来源也保留页码和格式', () => {
+    const stem = '报告'.repeat(55);
+    const artifacts = [1, 2].map(page => ({ name: `${stem}_p00${page}.png` }));
+    applyNamingToArtifacts(artifacts, {
+      op: 'pdf.toImages', args: { docId: 'source' }, docs: new Map([['source', { name: `${stem}.pdf` }]]),
+    });
+    expect(artifacts[0].name).toMatch(/-p001\.png$/);
+    expect(artifacts[1].name).toMatch(/-p002\.png$/);
+    expect(artifacts.map(artifact => sanitizeFilename(artifact.name))).toEqual(artifacts.map(artifact => artifact.name));
+  });
 
   it('单产物：完整规则名（原名-操作-参数-时间）', () => {
     const arts = [{ name: '报告_压缩.pdf', bytes: new Uint8Array(8) }];

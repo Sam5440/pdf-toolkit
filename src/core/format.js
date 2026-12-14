@@ -25,12 +25,59 @@ export function esc(s) {
     .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 }
 
+function fitFilename(stem, suffix) {
+  if (stem.length + suffix.length <= 80) return stem + suffix;
+  let remaining = 240 - new TextEncoder().encode(suffix).length;
+  let length = 0;
+  for (const char of stem) {
+    const code = char.codePointAt(0);
+    remaining -= code < 128 ? 1 : code < 2048 ? 2 : code < 65536 ? 3 : 4;
+    if (remaining < 0 || length + char.length + suffix.length > 120) break;
+    length += char.length;
+  }
+  return stem.slice(0, length) + suffix;
+}
+
 /** 下载文件名安全化：去控制字符/路径分隔/首尾点空格，限长 */
 export function sanitizeFilename(name, fallback = '未命名') {
-  let s = String(name ?? '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim();
-  if (s.startsWith('.')) s = '_' + s.slice(1);
-  if (s.length > 120) s = s.slice(0, 120);
-  return s || fallback;
+  const safe = [];
+  for (const char of String(name ?? '')) {
+    const code = char.codePointAt(0);
+    safe.push(code >= 0xd800 && code <= 0xdfff ? '�' : char);
+  }
+  const clean = safe.join('').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim()
+    .replace(/^\./, '_').replace(/[. ]+$/, '');
+  if (!clean) return fallback;
+  const extension = clean.match(/\.[a-z0-9]{1,12}$/i)?.[0] || '';
+  const base = clean.slice(0, clean.length - extension.length);
+  return fitFilename(base, extension);
+}
+
+export function uniqueFilename(name, used, discriminator = '') {
+  const clean = sanitizeFilename(name);
+  const extension = clean.match(/\.[a-z0-9]{1,12}$/i)?.[0] || '';
+  const stem = clean.slice(0, clean.length - extension.length);
+  let label = String(discriminator ?? '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim();
+  label = label.replace(/^\.+|[. ]+$/g, '');
+  let suffix = '';
+  for (const char of label) {
+    if (suffix.length + char.length > 40) break;
+    suffix += char;
+  }
+  if (suffix.endsWith('-') || suffix.endsWith('_')) suffix = suffix.slice(0, -1);
+  if (suffix) suffix = `-${suffix}`;
+  const first = fitFilename(stem, suffix + extension);
+  let candidate = first;
+  const numberedStem = stem.match(/^(.*)\((\d+)\)$/);
+  const collisionStem = numberedStem ? numberedStem[1] : stem;
+  let number = 1;
+  if (numberedStem) number = Number(numberedStem[2]);
+  while (used.has(candidate.normalize().toLowerCase())) {
+    number++;
+    candidate = fitFilename(collisionStem, `${suffix}(${number})${extension}`);
+  }
+  used.set(candidate.normalize().toLowerCase(), true);
+  return candidate;
 }
 
 export function baseName(name) {
