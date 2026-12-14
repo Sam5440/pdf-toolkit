@@ -15,14 +15,14 @@ const TYPE_SIZE = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8,
 export function encodeTiff(pages) {
   if (!pages?.length) throw new Error('TIFF 编码：无页面数据');
   // 布局：header(8) | IFD1 (+BitsPerSample 附表) | IFD2 ... | 像素数据...
-  const tagCount = 10;
+  const tagCount = 13;
   const ifdSize = 2 + tagCount * 12 + 4;
   const bpsExtra = 6; // RGB: 3 × SHORT
   let off = 8;
   const ifdOffsets = [];
   for (let i = 0; i < pages.length; i++) {
     ifdOffsets.push(off);
-    off += ifdSize + (pages[i].gray ? 0 : bpsExtra);
+    off += ifdSize + (pages[i].gray ? 0 : bpsExtra) + 8;
   }
   const dataOffsets = [];
   for (const p of pages) {
@@ -39,6 +39,9 @@ export function encodeTiff(pages) {
   pages.forEach((p, i) => {
     const o = ifdOffsets[i];
     const bpsOff = o + ifdSize; // RGB 附表紧跟 IFD
+    const resolutionOffset = bpsOff + (p.gray ? 0 : bpsExtra);
+    view.setUint32(resolutionOffset, Math.round((p.dpi || 96) * 1000), true);
+    view.setUint32(resolutionOffset + 4, 1000, true);
     const entries = [
       [256, 4, 1, p.w],           // ImageWidth
       [257, 4, 1, p.h],           // ImageLength
@@ -49,7 +52,10 @@ export function encodeTiff(pages) {
       [277, 3, 1, p.gray ? 1 : 3],// SamplesPerPixel
       [278, 4, 1, p.h],           // RowsPerStrip（单条带）
       [279, 4, 1, p.w * p.h * (p.gray ? 1 : 3)], // StripByteCounts
+      [282, 5, 1, resolutionOffset],
+      [283, 5, 1, resolutionOffset],
       [284, 3, 1, 1],             // PlanarConfiguration = chunky
+      [296, 3, 1, 2],
     ].sort((a, b) => a[0] - b[0]);
     view.setUint16(o, entries.length, true);
     entries.forEach((e, k) => {
@@ -68,7 +74,7 @@ export function encodeTiff(pages) {
     // 像素：源数据为 canvas ImageData（RGBA，4 字节/像素），RGB 页必须压缩为
     // 3 字节/像素再写入条带——此前直接按 w*h*4 拷贝，超出 w*h*3 的条带声明
     // （RangeError 或像素错位，致 pdf.toTiff 对任何彩色页崩溃/花屏）。
-    const px = new Uint8Array(p.w * p.h * (p.gray ? 1 : 3));
+    const px = out.subarray(dataOffsets[i], dataOffsets[i] + p.w * p.h * (p.gray ? 1 : 3));
     const src = p.data;
     if (p.gray) {
       px.set(src.subarray(0, px.length));
@@ -79,7 +85,6 @@ export function encodeTiff(pages) {
         px[i * 3 + 2] = src[i * 4 + 2];
       }
     }
-    out.set(px, dataOffsets[i]);
   });
   return out;
 }
@@ -222,7 +227,7 @@ export async function decodeTiff(bytes) {
     const w = Number(tags.get(256)), h = Number(tags.get(257));
     const bps = Array.isArray(tags.get(258)) ? tags.get(258) : [tags.get(258) || 1];
     const compression = Number(tags.get(259) || 1);
-    const photo = Number(tags.get(262) || 1);
+    const photo = Number(tags.get(262) ?? 1);
     const spp = Number(tags.get(277) || (photo === 2 ? 3 : 1));
     const rowsPerStrip = Math.min(Number(tags.get(278) || h), h);
     const stripOffsets = Array.isArray(tags.get(273)) ? tags.get(273) : [tags.get(273)];
@@ -233,7 +238,14 @@ export async function decodeTiff(bytes) {
     const bpc = bps[0] || 1;
     if (bpc !== 8 && bpc !== 1 && bpc !== 16) throw new Error(`不支持的位深 ${bpc}`);
     // 拼接解压后的全部条带
-    let raw = new Uint8Array(0);
+    const rowBytes = Math.ceil(w * spp * bpc / 8);
+    if (!w || !h || !spp || !Number.isSafeInteger(rowBytes * h) || stripOffsets.length < strips) {
+      throw new Error('TIFF 尺寸或条带信息无效');
+    }
+    if (tags.get(284) === 2 && spp > 1) throw new Error('暂不支持分色平面 TIFF');
+    if (![0, 1, 2, 3].includes(photo)) throw new Error(`不支持的 TIFF 色彩类型 ${photo}`);
+    if (photo === 3 && (!colormap || bpc > 8)) throw new Error('TIFF 调色板无效或位深不支持');
+    let raw = new Uint8Array(rowBytes * h);
     for (let s = 0; s < strips; s++) {
       const so = stripOffsets[s], sc = stripCounts[s] ?? (u8.length - so);
       let part = u8.subarray(so, so + sc);
@@ -241,9 +253,10 @@ export async function decodeTiff(bytes) {
       else if (compression === 8 || compression === 32946) part = await inflateTiff(part);
       else if (compression === 32773) part = unpackBits(part);
       else if (compression !== 1) throw new Error(`不支持的 TIFF 压缩方式 ${compression}`);
-      const merged = new Uint8Array(raw.length + part.length);
-      merged.set(raw); merged.set(part, raw.length);
-      raw = merged;
+      const start = s * rowsPerStrip * rowBytes;
+      const length = Math.min(rowsPerStrip * rowBytes, raw.length - start);
+      if (part.length < length) throw new Error('TIFF 条带数据不完整');
+      raw.set(part.subarray(0, length), start);
     }
     const comps = spp;
     const bytesPer = bpc === 16 ? 2 : 1;
@@ -258,7 +271,7 @@ export async function decodeTiff(bytes) {
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
           const bit = (raw[y * rows + (x >> 3)] >> (7 - (x & 7))) & 1;
-          exp[y * w + x] = bit ? 255 : 0;
+          exp[y * w + x] = photo === 3 ? bit : (bit ? 255 : 0);
         }
       }
       raw = exp;
@@ -271,21 +284,21 @@ export async function decodeTiff(bytes) {
     const rgba = new Uint8ClampedArray(w * h * 4);
     for (let i = 0; i < w * h; i++) {
       if (photo === 3 && colormap) {
-        const v = raw[i] || 0;
-        rgba[i * 4] = (colormap[v] || 0) >> 8;
-        rgba[i * 4 + 1] = (colormap[256 + v] || 0) >> 8;
-        rgba[i * 4 + 2] = (colormap[512 + v] || 0) >> 8;
+        const index = raw[i * comps];
+        const colors = 1 << bpc;
+        rgba[i * 4] = colormap[index] >> 8;
+        rgba[i * 4 + 1] = colormap[colors + index] >> 8;
+        rgba[i * 4 + 2] = colormap[colors * 2 + index] >> 8;
       } else if (comps >= 3) {
         rgba[i * 4] = raw[i * comps];
         rgba[i * 4 + 1] = raw[i * comps + 1];
         rgba[i * 4 + 2] = raw[i * comps + 2];
-        rgba[i * 4 + 3] = comps >= 4 ? raw[i * comps + 3] : 255;
       } else {
-        let g = raw[i];
-        if (photo === 0) g = 255 - g;
-        rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = g;
+        const gray = raw[i * comps];
+        rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = photo === 0 ? 255 - gray : gray;
       }
-      if (photo !== 3 && !(comps >= 4)) rgba[i * 4 + 3] = 255;
+      const colorSamples = photo === 2 ? 3 : 1;
+      rgba[i * 4 + 3] = comps > colorSamples ? raw[i * comps + colorSamples] : 255;
     }
     pages.push({ data: rgba, w, h });
   }
