@@ -89,7 +89,8 @@ export async function restoreFromRecord(id) {
   if (!rec) { toast('历史记录不存在', 'error'); return false; }
   const tool = getTool(rec.tool);
   if (!tool) { toast(`功能「${rec.toolName}」当前不存在，无法复原`, 'error'); return false; }
-  const files = (rec.inputs || []).filter((i) => i && i.blob)
+  const inputs = tool.restoreInputs?.(rec) ?? rec.inputs ?? [];
+  const files = inputs.filter((i) => i && i.blob)
     .map((i) => new File([i.blob], i.name, { type: i.mime || '' }));
   await gotoTool(rec.tool);
   const root = document.querySelector('.ws-main');
@@ -101,6 +102,7 @@ export async function restoreFromRecord(id) {
   }
   await new Promise((r) => setTimeout(r, 60)); // 文件 onAdd 联动先走
   const applied = applyFormSnapshot(root, rec.form);
+  await root.restoreToolState?.(rec.options, { record: rec });
   toast(`已复原「${rec.toolName}」：${fileN ? `${fileN} 个文件` : '无输入文件记录'}${applied ? ` · ${applied} 项参数` : ''}，确认后点击开始处理`);
   return true;
 }

@@ -22,8 +22,8 @@ function bindPasteOnce() {
 
 /**
  * 创建输入文档面板
- * @param {{multiple?:boolean, accept?:string, acceptTest?:RegExp, acceptHint?:string, onAdd?:Function, onRemove?:Function, title?:string}} opts
- * @returns {{el, docs():object[], clear(), addFiles(files):Promise<object[]>}}
+ * @param {{multiple?:boolean, accept?:string, acceptTest?:RegExp, acceptHint?:string, onAdd?:Function, onRemove?:Function, renderList?:Function, title?:string}} opts
+ * @returns {{el, docs():object[], clear(), refreshList(), addFiles(files):Promise<object[]>}}
  */
 export function inputPanel(opts = {}) {
   const multiple = opts.multiple ?? true;
@@ -55,6 +55,10 @@ export function inputPanel(opts = {}) {
   function renderList() {
     list.innerHTML = '';
     if (!state.docs.length) return;
+    if (opts.renderList) {
+      opts.renderList(list, [...state.docs], remove);
+      return;
+    }
     for (const d of state.docs) {
       const tag = document.createElement('div');
       tag.className = 'tag';
@@ -62,18 +66,21 @@ export function inputPanel(opts = {}) {
         <span class="muted-sm">${fmtBytes(d.size)}</span>
         ${warnFile(d.file) ? '<span class="badge badge-warn">大文件</span>' : ''}
         <span class="t-x" role="button" aria-label="移除 ${esc(d.name)}">✕</span>`;
-      tag.querySelector('.t-x').onclick = () => {
-        removeDocument(d.id);
-        state.docs = state.docs.filter((x) => x.id !== d.id);
-        renderList();
-        opts.onRemove?.(d);
-      };
+      tag.querySelector('.t-x').onclick = () => remove(d);
       list.appendChild(tag);
     }
   }
 
+  function remove(doc) {
+    removeDocument(doc.id);
+    state.docs = state.docs.filter(item => item.id !== doc.id);
+    renderList();
+    opts.onRemove?.(doc);
+  }
+
   const panel = {
     el,
+    refreshList: renderList,
     docs: () => [...state.docs],
     clear() {
       for (const d of state.docs) removeDocument(d.id);

@@ -191,9 +191,10 @@ export async function runStep(step, files) {
   if (!sendToActivePanel(files)) throw new Error(`「${step.toolName}」没有输入面板，无法作为工作流步骤`);
   await new Promise((r) => setTimeout(r, 120)); // 文件校验与 onAdd 联动
   applyFormSnapshot(root, step.form);
+  const runButton = await root.restoreToolState?.(step.options, { recordId: step.recordId });
   const beforeTrayIds = new Set(trayItems().map((t) => t.id));
   const beforeArtRows = root.querySelectorAll('.result-artifact').length;
-  const btn = findRunButton(root);
+  const btn = runButton || findRunButton(root);
   if (!btn) throw new Error(`找不到「${step.toolName}」的运行按钮`);
   log('workflow', `▶ 步骤 ${step.toolName}（${files.length} 个输入文件）`);
   btn.click();

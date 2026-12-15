@@ -37,6 +37,7 @@
 | `page.addContent` | `{docId, edits:[{page, objects:[...]}]}`（见 §3） | artifact |
 | `wm.apply` | `{docId, spec:{layers:[...]}, vars?}` | artifact；vars 含 `{docName,date,time}` |
 | `wm.preview` | `{docId, page, spec, vars, dpi?}` | `{bitmap, width, height, visualW, visualH}` —— 与导出同一绘制路径 |
+| `wm.raster` | `{bytes}` | `{bytes}`，对已合成水印的 PDF 逐页栅格化，仅最终文件入暂存区 |
 | `overlay.apply` | `{baseDocId, overlayDocId, mapping:{mode:'oneToOne'∣'repeatFirst'∣'custom', custom?:[{base,over}]}, options:{scale, opacity, offsetX, offsetY, under}}` | artifact |
 | `images.toPdf` | `{images:[{name, bytes(Uint8Array), mime}], paper:'auto'∣'a4'∣'a3'∣'letter'∣'a5', orientation, margin(pt), fit:'contain'∣'cover', bg?}` | artifact |
 | `pdf.toImages` | `{docId, pages, dpi, format:'png'∣'jpeg', quality, bg}` | artifacts 每页一个 |
@@ -66,14 +67,14 @@
   // 公共定位
   anchor: 'tl'..'mc'..'br', offsetX: 0, offsetY: 0,   // pt，视觉坐标
   rotation: 0,             // 度，视觉逆时针（worker 换算页面旋转）
-  placement: 'single'|'tile'|'diagonal',
+  placement: 'single'|'tile'|'diagonal'|'fullscreen', density: 4,
   tileSpacingX: 80, tileSpacingY: 80, stagger: false, marginX: 20, marginY: 20,
-  layerSide: 'over'|'under',   // under 用 Form XObject 前置，保真（保留注释/链接）
+  layerSide: 'over'|'under',
   pages: 'all'|'odd'|'even'|'custom', customRange: '1-3,5',
 }
 ```
 
-**真实预览**：调 `wm.preview`（与导出同代码），得到 ImageBitmap 画到 canvas。编辑器交互（拖动等）在 canvas 上换算：canvas 像素 → 页面视觉 pt：`ptX = (canvasX / rect.width) * visualW`。防抖 350ms + 递增版本号，旧响应丢弃（比较 `reqVersion !== myVersion` 则不渲染）。
+**真实预览**使用 `composeWatermarkPreview` 复制预览页，与 `applyWatermarkMain` 共用 `drawWatermarkLayers`。按原文档页码和总页数筛选图层及展开变量。背景层在同一文档内前置独立内容流，保留原有资源。画布拖动按 `ptX = (canvasX / rect.width) * visualW` 换算。防抖期间立即递增版本号，丢弃旧响应。
 
 **页面编辑对象**（page.addContent，坐标全部为视觉 pt，相对该页可视区左上）：
 `{type:'text', text, x, y, w?, fontSize, color, opacity, rotation, fontId, bold, align}`

@@ -258,7 +258,7 @@ export function addFilesToTray(files, meta = {}) {
 /**
  * 生成产物入架（引擎 run()/本地工具调用）：字节包装为 File，全部入架。
  * @param {Array<{name:string, mime?:string, bytes:Uint8Array|Blob}>|undefined} artifacts
- * @param {{folder?:string}} [opts] 多产物归档文件夹（由调用方传「工具名 · 来源文档」）
+ * @param {{folder?:string, autoDownload?:boolean}} [opts] 多产物归档文件夹和自动下载开关
  * @returns {number} 新入架数量
  */
 export function addResultArtifacts(artifacts, opts = {}) {
@@ -279,7 +279,7 @@ export function addResultArtifacts(artifacts, opts = {}) {
   }
   if (added.length) {
     emit();
-    autoDownloadAdded(added, opts.folder || '');
+    if (opts.autoDownload !== false) autoDownloadAdded(added, opts.folder || '');
   }
   return added.length;
 }
@@ -309,7 +309,7 @@ export function renameTrayItem(id, name) {
   if (!raw) return false;
   const clean = sanitizeFilename(raw);
   if (clean === it.name) return false;
-  const file = new File([it.file], clean, { type: it.file.type || it.mime });
+  const file = new File([it.file], clean, { type: it.file.type || it.mime, lastModified: it.file.lastModified ?? it.addedAt });
   try { file.__trayId = it.id; } catch { /* 只读对象忽略 */ }
   it.file = file;
   it.name = clean;
