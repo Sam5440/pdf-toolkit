@@ -19,6 +19,7 @@ import { planCandidates, refineCandidates, candidateId, pickBest } from './compr
 import { toolkitError, ERR } from './errors.js';
 import { fmtMB } from './format.js';
 import { ensureCNFontFaces } from './cnfonts.js';
+import { appendRasterPage } from './watermark-raster-page.js';
 import { handlers as moreHandlers } from './engine-more.js';
 
 const BASE = import.meta.env.BASE_URL || '/';
@@ -115,6 +116,7 @@ export let LIMITS = { maxDocsBytes: 1.2e9 };
 let docLru = [];
 
 function touchLru(id) {
+  if (!docs.has(id)) return;
   const i = docLru.indexOf(id);
   if (i >= 0) docLru.splice(i, 1);
   docLru.push(id);
@@ -252,7 +254,12 @@ export async function pdfjsOpen(entry) {
     CanvasFactory: OffscreenCanvasFactory,
     FilterFactory: NoDomFilterFactory,
   });
-  entry.pdfjsDoc = await task.promise;
+  try {
+    entry.pdfjsDoc = await task.promise;
+  } catch (error) {
+    await task.destroy().catch(() => {});
+    throw error;
+  }
   touchLru(entry.docId);
   return entry.pdfjsDoc;
 }
@@ -291,7 +298,7 @@ export async function renderPageBitmap(entry, pageNo, { dpi = 110, gray = false,
     }
     ctx.putImageData(img, 0, 0);
   }
-  if (asCanvas) return { canvas, scale };
+  if (asCanvas) return { canvas, scale, page };
   const bitmap = canvas.transferToImageBitmap();
   return { bitmap, width: canvas.width, height: canvas.height, visualW: vp0.width, visualH: vp0.height, scale };
 }
@@ -950,6 +957,33 @@ handlers['wm.apply'] = async ({ docId, spec, vars = {} }) => {
   });
   const bytes = await e.pdfLibDoc.save({ useObjectStreams: true });
   return { artifacts: [{ name: withSuffix(e.name, '水印') }], summary: { layers: layers.length } };
+};
+
+handlers['wm.raster'] = async ({ bytes }) => {
+  const entry = { bytes };
+  const source = await pdfLibLoad(bytes);
+  const total = source.getPageCount();
+  const output = await pdfLib.PDFDocument.create();
+  try {
+    for (let index = 0; index < total; index++) {
+      checkAbort();
+      const { canvas, page } = await renderPageBitmap(entry, index, {
+        dpi: 150, bg: '#ffffff', maxPixels: LIMITS.maxRenderPixels, asCanvas: true,
+      });
+      try {
+        const jpeg = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 });
+        const image = await output.embedJpg(await jpeg.arrayBuffer());
+        appendRasterPage(output, source.getPage(index), page, image);
+      } finally {
+        canvas.width = 0;
+        page.cleanup();
+      }
+      progress({ done: index + 1, total, stage: `转为图片型 PDF · 第 ${index + 1}/${total} 页` });
+    }
+    return { bytes: await output.save({ useObjectStreams: true }) };
+  } finally {
+    await entry.pdfjsDoc?.loadingTask.destroy();
+  }
 };
 
 /** 真实预览：复制单页 → 同一 apply 代码 → 渲染位图 */
