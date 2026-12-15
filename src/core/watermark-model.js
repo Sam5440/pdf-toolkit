@@ -1,5 +1,7 @@
 // 水印模型（纯逻辑）：规格校验/默认值、页范围解析、模板变量、平铺布局。
-// 预览与导出共用此模块 + 同一绘制代码路径（engine-worker wm.apply / wm.preview）。
+import { baseName, fitFilename, sanitizeFilename } from './format.js';
+import { anchorPoint } from './geometry.js';
+import { parsePageRange } from './pagerange.js';
 
 export const ANCHORS = ['tl', 'tc', 'tr', 'ml', 'mc', 'mr', 'bl', 'bc', 'br'];
 export const PLACEMENTS = ['single', 'tile', 'diagonal', 'fullscreen'];
@@ -39,7 +41,7 @@ export function sanitizeLayer(layer) {
     offsetY: num(layer.offsetY, 0, -2000, 2000),
     rotation: num(layer.rotation, 0, -180, 180),
     placement,
-    density: num(layer.density, 4, 1, 16),
+    density: Math.round(num(layer.density, 4, 1, 16)),
     tileSpacingX: num(layer.tileSpacingX, 80, 4, 1000),
     tileSpacingY: num(layer.tileSpacingY, 80, 4, 1000),
     stagger: !!layer.stagger,
@@ -71,47 +73,11 @@ export function hexToRgb01(hex) {
 
 /** 层作用页（0 基） */
 export function resolveLayerPages(layer, pageCount) {
-  if (layer.pages === 'odd') {
-    const out = []; for (let i = 0; i < pageCount; i += 2) out.push(i); return out;
-  }
-  if (layer.pages === 'even') {
-    const out = []; for (let i = 1; i < pageCount; i += 2) out.push(i); return out;
-  }
-  if (layer.pages === 'custom') {
-    // 延迟 import 会造成循环依赖，这里用同一实现（pagerange 无依赖）
-    const r = parseRangeInlined(layer.customRange, pageCount);
-    if (!r.ok) throw new Error(`页范围错误：${r.error}`);
-    return r.pages;
-  }
-  const out = []; for (let i = 0; i < pageCount; i++) out.push(i); return out;
-}
-
-function parseRangeInlined(input, pageCount) {
-  // 与 pagerange.parsePageRange 相同语义（复制以保持本模块零依赖可单测）
-  const s = String(input ?? '').trim().toLowerCase();
-  if (!s || s === 'all') {
-    const o = []; for (let i = 0; i < pageCount; i++) o.push(i); return { ok: true, pages: o };
-  }
-  const seen = new Set(); const out = [];
-  for (const raw of s.split(/[,，;；\s]+/)) {
-    if (!raw) continue;
-    let m = /^(\d+)-(\d+)$/.exec(raw);
-    if (m) {
-      const a = +m[1], b = +m[2];
-      if (a < 1 || b < 1 || a > pageCount || b > pageCount) return { ok: false, error: `${raw} 超出范围` };
-      const st = a <= b ? 1 : -1;
-      for (let i = a; i !== b + st; i += st) { if (!seen.has(i - 1)) { seen.add(i - 1); out.push(i - 1); } }
-      continue;
-    }
-    if (/^\d+$/.test(raw)) {
-      const n = +raw;
-      if (n < 1 || n > pageCount) return { ok: false, error: `${n} 超出范围` };
-      if (!seen.has(n - 1)) { seen.add(n - 1); out.push(n - 1); }
-      continue;
-    }
-    return { ok: false, error: `无法识别「${raw}」` };
-  }
-  return out.length ? { ok: true, pages: out } : { ok: false, error: '页范围为空' };
+  const range = layer.pages === 'custom' ? String(layer.customRange ?? '').trim() : layer.pages || 'all';
+  if (!range) throw new Error('自定义页范围为空');
+  const result = parsePageRange(range, pageCount);
+  if (!result.ok) throw new Error(`页范围错误：${result.error.replace('超出页数', '超出范围')}`);
+  return result.pages;
 }
 
 /** 模板变量替换（受控白名单，不执行任何代码） */
@@ -126,6 +92,51 @@ export function applyTemplateVars(text, vars) {
       default: return m;
     }
   });
+}
+
+export function watermarkFilename(name, layers, vars, used = new Set()) {
+  let label = '';
+  for (const layer of layers) {
+    const [first] = resolveLayerPages(layer, vars.pageCount);
+    if (first == null) continue;
+    if (layer.type === 'image') {
+      if (!label) label = layer.imageName ? baseName(layer.imageName) : '图片';
+    } else {
+      label = applyTemplateVars(layer.text, { ...vars, pageNo: first + 1 });
+      break;
+    }
+  }
+  const excerpt = Array.from(label.trim().replace(/\s+/g, ' ')).slice(0, 10).join('').replace(/\.pdf$/i, '');
+  const suffix = `_水印_${sanitizeFilename(excerpt, '图片')}`;
+  const stem = baseName(name);
+  let candidate = fitFilename(stem, `${suffix}.pdf`);
+  let number = 1;
+  while (used.has(candidate.normalize().toLowerCase())) {
+    candidate = fitFilename(stem, `${suffix}(${++number}).pdf`);
+  }
+  used.add(candidate.normalize().toLowerCase());
+  return candidate;
+}
+
+export function watermarkLayout(layer, width, height, contentWidth, contentHeight) {
+  const { placement, offsetX, offsetY, marginX, marginY } = layer;
+  const rotation = layer.rotation + (placement === 'diagonal' ? Math.atan2(height, width) * 180 / Math.PI : 0);
+  const radians = rotation * Math.PI / 180;
+  const cosine = Math.abs(Math.cos(radians));
+  const sine = Math.abs(Math.sin(radians));
+  const cellW = contentWidth * cosine + contentHeight * sine;
+  const cellH = contentWidth * sine + contentHeight * cosine;
+  if (placement === 'single' || placement === 'diagonal') {
+    const insetX = Math.min(width / 2, cellW / 2 + marginX);
+    const insetY = Math.min(height / 2, cellH / 2 + marginY);
+    const anchor = anchorPoint(placement === 'single' ? layer.anchor : 'mc', width - 2 * insetX, height - 2 * insetY);
+    return { rotation, positions: [{ vx: anchor.vx + insetX + offsetX, vy: anchor.vy + insetY + offsetY }] };
+  }
+  const options = { vw: width, vh: height, stagger: layer.stagger };
+  const cells = placement === 'fullscreen'
+    ? fullscreenLayout({ ...options, density: layer.density })
+    : tileLayout({ ...options, cellW, cellH, spacingX: layer.tileSpacingX, spacingY: layer.tileSpacingY, marginX, marginY });
+  return { rotation, positions: cells.map(({ cx, cy }) => ({ vx: cx + offsetX, vy: cy + offsetY })) };
 }
 
 /**

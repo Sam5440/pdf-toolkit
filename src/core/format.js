@@ -25,7 +25,7 @@ export function esc(s) {
     .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 }
 
-function fitFilename(stem, suffix) {
+export function fitFilename(stem, suffix) {
   if (stem.length + suffix.length <= 80) return stem + suffix;
   let remaining = 240 - new TextEncoder().encode(suffix).length;
   let length = 0;

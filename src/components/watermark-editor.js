@@ -1,34 +1,20 @@
-// 水印编辑器 + 水印/叠加绘制实现（代理 B）。
-//
-// 引擎缺陷绕过（详见交付报告，未改动 src/core/**）：
-// engine-worker.js 的 pageMeta() 产出 crop/media 为 {x,y,w,h} 形状，而 geometry.js 的
-// normBox()/visualSize()/visualToUser() 只认 {x,y,width,height} 或 {x0,y0,x1,y1}，
-// 导致 worker 内所有视觉坐标计算得到 NaN：wm.preview/wm.apply 平铺静默画空、单个锚点
-// 抛 ReferenceError（anchorPoint 也未导入）、overlay.apply 静默输出零缩放内容。
-// 因此本模块在主线程用同一套纯模块（geometry.js / watermark-model.js，传入正确盒形状）
-// 实现绘制：预览（composeWatermarkPreview）与导出（applyWatermarkMain / applyOverlayMain）
-// 共用 drawWatermarkLayers，"预览=导出" 仍然成立；引擎修复后可将工具切回 run('wm.*')。
-//
 // 真实预览协议：spec 变化 → 防抖 → 递增版本号 → composeWatermarkPreview（复制单页 →
 // 与导出同一 drawWatermarkLayers 绘制 → pdf.js 渲染位图）→ 画到 canvas；旧响应按版本号丢弃。
 import { iconNode } from './icons.js';
 import * as pdfLib from 'pdf-lib';
-import fontkit from '@pdf-lib/fontkit';
 import { getSettings } from '../core/settings.js';
-import { BUILTIN_FONTS, FONTS, probeFonts, getFontBytes, ensureCJKFontFace, CJK_FONT_STACK, isCJKText } from '../core/fonts.js';
+import { BUILTIN_FONTS, FONTS, probeFonts, ensureCJKFontFace, CJK_FONT_STACK } from '../core/fonts.js';
 import { ensureCNFontFaces } from '../core/cnfonts.js';
 import { listUserFonts } from '../core/userfonts.js';
 import { PDFJS_ASSET_OPTS } from '../core/pdfjs-assets.js';
 import * as geometry from '../core/geometry.js';
-import { sanitizeLayer, resolveLayerPages, applyTemplateVars, tileLayout, fullscreenLayout, hexToRgb01 } from '../core/watermark-model.js';
-import { anchorPoint } from '../core/geometry.js';
+import { sanitizeLayer, resolveLayerPages, applyTemplateVars, watermarkLayout, watermarkFilename, hexToRgb01, PLACEMENTS, ANCHORS } from '../core/watermark-model.js';
 import { pickFiles } from '../core/files.js';
 import { downloadArtifact } from '../core/download.js';
 import { toast, field, select, numberInput, textInput, checkbox, button } from './ui.js';
 import { uid, todayStr, nowTimeStr, fmtBytes, baseName } from '../core/format.js';
 
 const PRESET_KEY = 'pdftoolkit.wmPresets';
-const ANCHORS = ['tl', 'tc', 'tr', 'ml', 'mc', 'mr', 'bl', 'bc', 'br'];
 const ANCHOR_NAMES = { tl: '左上', tc: '上中', tr: '右上', ml: '左中', mc: '居中', mr: '右中', bl: '左下', bc: '下中', br: '右下' };
 const TEMPLATE_HINT = '可用变量：{页码} {总页数} {文件名} {日期} {时间}（导出与预览同样替换）';
 const CJK_RE = /[\u3400-\u4DBF\u4E00-\u9FFF\u3000-\u303F\uFF00-\uFFEF]/;
@@ -37,7 +23,12 @@ const CJK_RE = /[\u3400-\u4DBF\u4E00-\u9FFF\u3000-\u303F\uFF00-\uFFEF]/;
 // 绘制实现（主线程；与 engine-worker wm 路径同构，但盒形状与 geometry.js 兼容）
 // ============================================================================
 
-const libCache = new Map(); // docId:size → 只读 PDFDocument（仅用于 copyPages，绝不改动）
+const libCache = new WeakMap();
+
+export async function readWatermarkPageCount(doc) {
+  const lib = await (libCache.get(doc) || loadFreshLib(doc));
+  return lib.getPageCount();
+}
 
 async function loadFreshLib(doc) {
   const buf = await doc.file.arrayBuffer();
@@ -45,13 +36,13 @@ async function loadFreshLib(doc) {
   if (lib.isEncrypted) {
     throw Object.assign(new Error('文件已加密，请先使用「密码保护」工具解密后再添加水印'), { code: 'ERR_ENCRYPTED' });
   }
+  if (!lib.getPageCount()) throw new Error('文档没有可处理的页面');
   return lib;
 }
 
 async function getReadonlyLib(doc) {
-  const key = `${doc.id}:${doc.size}`;
-  if (!libCache.has(key)) libCache.set(key, await loadFreshLib(doc));
-  return libCache.get(key);
+  if (!libCache.has(doc)) libCache.set(doc, loadFreshLib(doc));
+  return libCache.get(doc);
 }
 
 /** 页面元信息 —— 与 geometry.js 兼容的盒形状（width/height 键） */
@@ -69,48 +60,18 @@ function pageMetaOf(page) {
   return { w: size.width, h: size.height, rot, crop, visualW: vis.w, visualH: vis.h };
 }
 
-async function resolveFont(doc, fontId, bold, text) {
-  let id = fontId;
-  if (id === 'auto' || !id) id = CJK_RE.test(text || '') ? 'noto-sc' : 'helvetica';
-  if (id === 'helvetica') return doc.embedFont(pdfLib.StandardFonts.Helvetica);
+function resolveFont(doc, id, bold) {
   if (id === 'times') return doc.embedFont(bold ? pdfLib.StandardFonts.TimesRomanBold : pdfLib.StandardFonts.TimesRoman);
-  if (id === 'courier') return doc.embedFont(pdfLib.StandardFonts.Courier);
-  const bytes = await getFontBytes(id, { bold: !!bold });
-  doc.registerFontkit(fontkit);
-  return doc.embedFont(bytes, { subset: true });
+  if (id === 'courier') return doc.embedFont(bold ? pdfLib.StandardFonts.CourierBold : pdfLib.StandardFonts.Courier);
+  return doc.embedFont(bold ? pdfLib.StandardFonts.HelveticaBold : pdfLib.StandardFonts.Helvetica);
 }
 
-function drawTextLayerDirect(page, font, lines, opts) {
-  // opts: {cx, cy (用户空间块中心), fontSize, color01, opacity, angleUser, align, pageRotation}
-  const { fontSize, color01, opacity, angleUser, align } = opts;
-  const lh = fontSize * 1.3;
-  const widthOf = (s) => { try { return font.widthOfTextAtSize(s, fontSize); } catch { return s.length * fontSize * 0.6; } };
-  const maxW = Math.max(...lines.map(widthOf));
-  const n = lines.length;
-  const color = pdfLib.rgb(color01.r, color01.g, color01.b);
-  lines.forEach((line, i) => {
-    const offVx = align === 'left' ? -(maxW / 2 - widthOf(line) / 2)
-      : align === 'right' ? (maxW / 2 - widthOf(line) / 2) : 0;
-    const offVy = (i - (n - 1) / 2) * lh;
-    const vec = geometry.visualVecToUser(offVx, offVy, opts.pageRotation);
-    const ux = opts.cx + vec.dx, uy = opts.cy + vec.dy;
-    const w = widthOf(line);
-    const baseVec = geometry.visualVecToUser(-w / 2, fontSize * 0.36, opts.pageRotation);
-    page.drawText(line, {
-      x: ux + baseVec.dx, y: uy + baseVec.dy,
-      size: fontSize, font, color, opacity,
-      rotate: pdfLib.degrees(angleUser),
-    });
-  });
-}
-
-function drawImageOnPage(page, img, { cx, cy, drawW, drawH, opacity, angleUser }) {
-  page.drawImage(img, {
-    x: cx - drawW / 2, y: cy - drawH / 2,
-    width: drawW, height: drawH,
-    opacity,
-    rotate: pdfLib.degrees(angleUser),
-  });
+function rotatedOffset(horizontal, vertical, angle) {
+  const radians = angle * Math.PI / 180;
+  return {
+    dx: horizontal * Math.cos(radians) + vertical * Math.sin(radians),
+    dy: horizontal * Math.sin(radians) - vertical * Math.cos(radians),
+  };
 }
 
 // --- CJK 文字栅格化路径（pdf-lib subset:true 对大型 CJK 字体产出损坏字形，
@@ -149,10 +110,9 @@ export function measureCJK(text, fontSizePt, bold, stack = CJK_FONT_STACK) {
 }
 
 /** 单行文字 → 透明 PNG（紧致 bbox）；颜色烘入位图，透明度由 drawImage 的 opacity 承担 */
-async function rasterLinePng(text, { fontSize, bold, color01, stack = CJK_FONT_STACK, fontId = '' }) {
+async function rasterLinePng(text, { fontSize, bold, color01, stack = CJK_FONT_STACK }) {
   const key = `${text}|${fontSize}|${bold ? 'b' : 'r'}|${color01.r},${color01.g},${color01.b}|${stack}`;
   if (rasterLineCache.has(key)) return rasterLineCache.get(key);
-  await ensureCJKFontFace(fontId || undefined);
   const K = RASTER_SCALE;
   const canvas = new OffscreenCanvas(8, 8);
   const ctx = canvas.getContext('2d');
@@ -165,7 +125,7 @@ async function rasterLinePng(text, { fontSize, bold, color01, stack = CJK_FONT_S
   canvas.width = w;
   canvas.height = h;
   const ctx2 = canvas.getContext('2d'); // 尺寸变更后重取（状态重置）
-  ctx2.font = cjkFontSpec(fontSize, bold);
+  ctx2.font = cjkFontSpec(fontSize, bold, stack);
   ctx2.fillStyle = `rgb(${Math.round(color01.r * 255)},${Math.round(color01.g * 255)},${Math.round(color01.b * 255)})`;
   ctx2.textBaseline = 'alphabetic';
   ctx2.fillText(text, 2, ascent);
@@ -191,41 +151,36 @@ async function embedRasterLine(doc, entry) {
   return cache.get(entry.key);
 }
 
-/** 旋转后包围盒中心对齐的图片绘制（等价 drawTextLayerDirect 的绕块中心旋转） */
-function drawRasterLineOnPage(page, img, e, { cx, cy, opacity, angleUser }) {
-  const w = e.wPt, h = e.hPt;
-  // 视觉行中心：位图 bbox 的垂直中心在 baseline 上方 (ascent - h/2)；视觉 y 向下，
-  // 这里直接用包围盒中心即 visualToUser 的 cy（调用方已给出行块中心），再按锚点公式回退
-  const rad = (angleUser * Math.PI) / 180;
-  const cos = Math.cos(rad), sin = Math.sin(rad);
-  // 锚点 = 中心 − R·(w/2, h/2)
-  const ax = cx - (w / 2) * cos + (h / 2) * sin;
-  const ay = cy - (w / 2) * sin - (h / 2) * cos;
-  page.drawImage(img, { x: ax, y: ay, width: w, height: h, opacity, rotate: pdfLib.degrees(angleUser) });
-}
-
-function tilePositions(layer, visW, visH, cellW, cellH) {
-  if (layer.placement === 'single') {
-    const a = anchorPoint(layer.anchor, visW, visH);
-    return [{ vx: a.vx + layer.offsetX, vy: a.vy + layer.offsetY }];
+async function prepareWatermark(doc, layer, font, text, pageWidth) {
+  if (layer.type === 'image') {
+    const width = layer.imageScale * pageWidth;
+    const height = width * layer._img.height / layer._img.width;
+    return { width, height, parts: [{ image: layer._img, width, height, left: -width / 2, down: height / 2 }] };
   }
-  if (layer.placement === 'diagonal') {
-    return [{ vx: visW / 2 + layer.offsetX, vy: visH / 2 + layer.offsetY }];
+  const { fontSize, bold, align } = layer;
+  const stack = fontStackFor(layer.fontId);
+  const color01 = hexToRgb01(layer.color);
+  const lines = text.split(/\r?\n/);
+  const widths = lines.map(line => font ? font.widthOfTextAtSize(line, fontSize) : measureCJK(line, fontSize, bold, stack));
+  const width = Math.max(4, ...widths);
+  const lineHeight = fontSize * 1.3;
+  const parts = [];
+  for (const [index, line] of lines.entries()) {
+    if (!line.trim()) continue;
+    const gap = (width - widths[index]) / 2;
+    const center = align === 'left' ? -gap : align === 'right' ? gap : 0;
+    const down = (index - (lines.length - 1) / 2) * lineHeight;
+    if (font) {
+      const color = pdfLib.rgb(color01.r, color01.g, color01.b);
+      parts.push({ line, color, left: center - widths[index] / 2, down: down + fontSize * 0.36 });
+    } else {
+      const entry = await rasterLinePng(line, { fontSize, bold, color01, stack });
+      const image = await embedRasterLine(doc, entry);
+      parts.push({ image, width: entry.wPt, height: entry.hPt, left: center - entry.wPt / 2, down: down + entry.hPt / 2 });
+    }
   }
-  if (layer.placement === 'fullscreen') {
-    // 全屏高密度平铺：均匀格子 + 四周出血，旋转后仍覆盖页角
-    const pos = fullscreenLayout({
-      vw: visW, vh: visH, density: layer.density, stagger: layer.stagger,
-      offsetX: layer.offsetX, offsetY: layer.offsetY,
-    });
-    return pos.map((p) => ({ vx: p.cx, vy: p.cy }));
-  }
-  const pos = tileLayout({
-    vw: visW, vh: visH, cellW, cellH,
-    spacingX: layer.tileSpacingX, spacingY: layer.tileSpacingY,
-    stagger: layer.stagger, marginX: layer.marginX, marginY: layer.marginY,
-  });
-  return pos.map((p) => ({ vx: p.cx + layer.offsetX, vy: p.cy + layer.offsetY }));
+  if (!parts.length) throw new Error('文字水印内容不能为空');
+  return { width, height: lines.length * lineHeight, parts };
 }
 
 async function embedImageAny(doc, bytes, mime) {
@@ -258,8 +213,6 @@ function hasAlpha(canvas, ctx) {
   return false;
 }
 
-// --- under 层：Form XObject 前置（与 engine-worker 同方案，保真：保留注释/链接） ---
-
 function pageResourcesDict(doc, page) {
   const node = page.node;
   let res = node.get(pdfLib.PDFName.of('Resources'));
@@ -291,13 +244,6 @@ function ensureDict(parentDict, key) {
   return d;
 }
 
-function uniqueXObjectKey(resDict) {
-  const xo = ensureDict(resDict, 'XObject');
-  let i = 0;
-  while (xo.has(pdfLib.PDFName.of(`WMX${i}`))) i++;
-  return `WMX${i}`;
-}
-
 function nodeContents(page) {
   const c = page.node.get(pdfLib.PDFName.of('Contents'));
   const out = [];
@@ -306,162 +252,80 @@ function nodeContents(page) {
   return out;
 }
 
-async function prependAsFormXObject(doc, page, drawFn, mediaBox) {
-  const tmp = await pdfLib.PDFDocument.create();
-  const tp = tmp.addPage([mediaBox.w, mediaBox.h]);
-  tp.node.set(pdfLib.PDFName.of('MediaBox'), doc.context.obj([mediaBox.x0, mediaBox.y0, mediaBox.x1, mediaBox.y1]));
-  await drawFn(tmp, tp);
-  const tmpBytes = await tmp.save({ useObjectStreams: false });
-  const tmpLoad = await pdfLib.PDFDocument.load(tmpBytes, { ignoreEncryption: true });
-  const [copied] = await doc.copyPages(tmpLoad, [0]);
-  const node = copied.node;
-  const contents = node.get(pdfLib.PDFName.of('Contents'));
-  const streamRefs = [];
-  if (contents instanceof pdfLib.PDFRef) streamRefs.push(contents);
-  else if (contents instanceof pdfLib.PDFArray) {
-    for (let i = 0; i < contents.size(); i++) streamRefs.push(contents.get(i));
-  }
-  if (!streamRefs.length) return;
-  const cRes = node.get(pdfLib.PDFName.of('Resources'));
-  const cResRef = cRes instanceof pdfLib.PDFRef ? cRes : doc.context.register(cRes);
-  const contentObj = doc.context.lookup(streamRefs[0]);
-  const media = page.node.MediaBox();
-  const formDictProps = {
-    Type: 'XObject', Subtype: 'Form',
-    BBox: [media.get(0), media.get(1), media.get(2), media.get(3)],
-    Resources: cResRef,
-  };
-  const srcDict = contentObj.dict;
-  for (const key of ['Filter', 'DecodeParms', 'Length']) {
-    const v = srcDict.get(pdfLib.PDFName.of(key));
-    if (v) formDictProps[key] = v;
-  }
-  const formDict = doc.context.obj(formDictProps);
-  const formRef = doc.context.register(pdfLib.PDFRawStream.of(formDict, contentObj.getContents()));
-  const res = pageResourcesDict(doc, page);
-  const key = uniqueXObjectKey(res);
-  ensureDict(res, 'XObject').set(pdfLib.PDFName.of(key), formRef);
-  const ops = new TextEncoder().encode(`q\n/${key} Do\nQ\n`);
-  const opsRef = doc.context.register(pdfLib.PDFRawStream.of(doc.context.obj({}), ops));
-  const existing = nodeContents(page);
-  page.node.set(pdfLib.PDFName.of('Contents'), doc.context.obj([opsRef, ...existing]));
+function beginBackground(page) {
+  page.resetPosition();
+  const streams = page.node.Contents();
+  const last = streams.size() - 1;
+  const background = streams.get(last);
+  streams.remove(last);
+  streams.insert(0, background);
 }
 
-/**
- * 核心：将水印层集合绘制到 doc 的指定页（预览与导出共用 → 预览=导出）。
- * @param {pdfLib.PDFDocument} doc
- * @param {{layers: object[]}} spec 原始层规格（契约 §3）
- * @param {object} vars {docName, date, time}
- * @param {number[]|null} scopePages 非 null 时所有层都画到这些页（0 基，预览用）
- */
-export async function drawWatermarkLayers(doc, spec, vars = {}, scopePages = null) {
-  const pageCount = doc.getPageCount();
+export async function drawWatermarkLayers(doc, spec, vars = {}, preview = null) {
+  const pageCount = preview?.pageCount ?? doc.getPageCount();
   const layers = [];
   for (const raw of spec.layers || []) {
     const l = sanitizeLayer(raw);
+    l.eid = raw.eid;
+    const pages = resolveLayerPages(l, pageCount);
+    l.targets = preview ? pages.filter(index => index === preview.page) : pages;
+    if (!l.targets.length) continue;
     if (l.type === 'image') {
       if (!raw.imageBytes) throw Object.assign(new Error('图片水印缺少图片数据'), { code: 'ERR_BAD_ARGS' });
-      const img = await embedImageAny(doc, raw.imageBytes, raw.imageMime);
-      l._img = img;
-      l._imgW = img.width || 1;
-      l._imgH = img.height || 1;
+      l._img = await embedImageAny(doc, raw.imageBytes, raw.imageMime);
     }
     layers.push(l);
   }
-  if (!layers.length) throw Object.assign(new Error('没有水印层'), { code: 'ERR_BAD_ARGS' });
+  if (!layers.length && !preview) throw new Error('没有符合水印页范围的页面');
+  const initialized = new Set();
+  const backgrounds = new Set();
+  layers.sort((first, second) => Number(second.layerSide === 'under') - Number(first.layerSide === 'under'));
+  const anchors = new Map();
   for (const layer of layers) {
-    let pageIdxs;
-    if (scopePages) pageIdxs = scopePages;
-    else pageIdxs = resolveLayerPages(layer, pageCount);
     // CJK 文字走栅格路径（pdf-lib subset:true 损坏 CJK 字形；全量嵌入 +6MB）
     const sampleResolved = layer.type === 'text'
       ? applyTemplateVars(layer.text, { ...vars, pageNo: 1, pageCount })
       : '';
-    const useRaster = layer.type === 'text' && (layer.fontId === 'noto-sc' || String(layer.fontId || '').startsWith('user-') || isCJKText(sampleResolved));
+    const useRaster = layer.type === 'text' && (layer.fontId === 'noto-sc' || layer.fontId.startsWith('user-') || /[^\x20-\x7e\n\r]/.test(sampleResolved));
+    if (useRaster) await ensureCJKFontFace(layer.fontId);
     const font = layer.type === 'text' && !useRaster
-      ? await resolveFont(doc, layer.fontId, layer.bold, sampleResolved)
+      ? await resolveFont(doc, layer.fontId, layer.bold)
       : null;
-    for (const pageNo of pageIdxs) {
-      if (pageNo < 0 || pageNo >= pageCount) continue;
-      const page = doc.getPage(pageNo);
+    for (const pageNo of layer.targets) {
+      const page = doc.getPage(preview ? 0 : pageNo);
+      if (!initialized.has(page)) {
+        const streams = page.node.Contents();
+        if (streams instanceof pdfLib.PDFArray) page.node.set(pdfLib.PDFName.Contents, streams.clone());
+        initialized.add(page);
+      }
+      if (layer.layerSide === 'under' && !backgrounds.has(page)) {
+        beginBackground(page);
+        backgrounds.add(page);
+      } else if (layer.layerSide === 'over' && backgrounds.delete(page)) {
+        page.resetPosition();
+      }
       const pm = pageMetaOf(page);
-      const vtext = layer.type === 'text' ? applyTemplateVars(layer.text, {
-        ...vars, pageNo: pageNo + 1, pageCount,
-        date: vars.date, time: vars.time, docName: vars.docName,
-      }) : '';
-      const lines = vtext.split('\n');
-      let cellW, cellH;
-      if (layer.type === 'text') {
-        const stack = fontStackFor(layer.fontId);
-        const widthOf = useRaster
-          ? (s) => measureCJK(s, layer.fontSize, layer.bold, stack)
-          : (s) => { try { return font.widthOfTextAtSize(s, layer.fontSize); } catch { return s.length * layer.fontSize * 0.6; } };
-        cellW = Math.max(4, Math.max(...lines.map(widthOf)));
-        cellH = lines.length * layer.fontSize * 1.3;
-      } else {
-        cellW = layer.imageScale * pm.visualW;
-        cellH = cellW * (layer._imgH / layer._imgW);
+      const text = applyTemplateVars(layer.text, { ...vars, pageNo: pageNo + 1, pageCount });
+      const { width, height, parts } = await prepareWatermark(doc, layer, font, text, pm.visualW);
+      const { positions, rotation } = watermarkLayout(layer, pm.visualW, pm.visualH, width, height);
+      const angleUser = geometry.userAngleForVisual(rotation, pm.rot);
+      if (preview) {
+        const distance = position => Math.hypot(position.vx - pm.visualW / 2, position.vy - pm.visualH / 2);
+        const center = positions.reduce((best, point) => distance(point) < distance(best) ? point : best);
+        anchors.set(layer.eid, { vx: center.vx - layer.offsetX, vy: center.vy - layer.offsetY, rotation });
       }
-      if (layer.rotation % 180 !== 0) {
-        const rad = Math.abs(layer.rotation) * Math.PI / 180;
-        const bw = cellW * Math.cos(rad) + cellH * Math.sin(rad);
-        const bh = cellW * Math.sin(rad) + cellH * Math.cos(rad);
-        cellW = bw; cellH = bh;
-      }
-      const positions = tilePositions(layer, pm.visualW, pm.visualH, cellW, cellH);
-      const angleUser = geometry.userAngleForVisual(layer.rotation, pm.rot);
-      const drawOn = async (targetDoc, targetPage) => {
-        for (const pos of positions) {
-          const c = geometry.visualToUser(pos.vx, pos.vy, pm.crop, pm.rot);
-          if (layer.type === 'text') {
-            if (useRaster) {
-              // 栅格逐行：行偏移与矢量路径一致（对齐/行距），颜色烘入位图、透明度走 ExtGState
-              const color01 = hexToRgb01(layer.color);
-              const stack = fontStackFor(layer.fontId);
-              const widthOf = (s) => measureCJK(s, layer.fontSize, layer.bold, stack);
-              const maxW = Math.max(...lines.map(widthOf));
-              const lh = layer.fontSize * 1.3;
-              const n = lines.length;
-              for (let i = 0; i < n; i++) {
-                const line = lines[i];
-                if (!line) continue;
-                const offVx = layer.align === 'left' ? -(maxW / 2 - widthOf(line) / 2)
-                  : layer.align === 'right' ? (maxW / 2 - widthOf(line) / 2) : 0;
-                const offVy = (i - (n - 1) / 2) * lh;
-                const vec = geometry.visualVecToUser(offVx, offVy, pm.rot);
-                const entry = await rasterLinePng(line, { fontSize: layer.fontSize, bold: layer.bold, color01, stack, fontId: layer.fontId });
-                const img = await embedRasterLine(targetDoc, entry);
-                drawRasterLineOnPage(targetPage, img, entry, {
-                  cx: c.x + vec.dx, cy: c.y + vec.dy,
-                  opacity: layer.opacity, angleUser,
-                });
-              }
-            } else {
-              drawTextLayerDirect(targetPage, font, lines, {
-                cx: c.x, cy: c.y, fontSize: layer.fontSize,
-                color01: hexToRgb01(layer.color), opacity: layer.opacity,
-                angleUser, align: layer.align, pageRotation: pm.rot,
-              });
-            }
-          } else {
-            drawImageOnPage(targetPage, layer._img, {
-              cx: c.x, cy: c.y,
-              drawW: layer.imageScale * pm.visualW,
-              drawH: layer.imageScale * pm.visualW * (layer._imgH / layer._imgW),
-              opacity: layer.opacity, angleUser,
-            });
-          }
+      for (const part of parts) {
+        const { dx, dy } = rotatedOffset(part.left, part.down, angleUser);
+        for (const position of positions) {
+          const center = geometry.visualToUser(position.vx, position.vy, pm.crop, pm.rot);
+          const options = { x: center.x + dx, y: center.y + dy, opacity: layer.opacity, rotate: pdfLib.degrees(angleUser) };
+          if (part.image) page.drawImage(part.image, { ...options, width: part.width, height: part.height });
+          else page.drawText(part.line, { ...options, size: layer.fontSize, font, color: part.color });
         }
-      };
-      if (layer.layerSide === 'under') {
-        await prependAsFormXObject(doc, page, async (tmpDoc, tmpPage) => {
-          await drawOn(tmpDoc, tmpPage);
-        }, { x0: 0, y0: 0, w: pm.w, h: pm.h, x1: pm.w, y1: pm.h });
-      } else {
-        await drawOn(doc, page);
       }
     }
   }
+  return anchors;
 }
 
 let pdfjsLib = null;
@@ -479,8 +343,8 @@ async function renderBytesToBitmap(bytes, dpi) {
   const pdfjs = await getPdfjs();
   ensureCNFontFaces(); // 未嵌入中文 PDF 的字体名回退（后台注册，不阻塞预览）
   const task = pdfjs.getDocument({ data: bytes.slice(), isEvalSupported: false, useSystemFonts: true, ...PDFJS_ASSET_OPTS });
-  const pdoc = await task.promise;
   try {
+    const pdoc = await task.promise;
     const page = await pdoc.getPage(1);
     const scale = dpi / 72;
     const vp0 = page.getViewport({ scale: 1 });
@@ -497,7 +361,7 @@ async function renderBytesToBitmap(bytes, dpi) {
     const bitmap = canvas.transferToImageBitmap();
     return { bitmap, width: canvas.width, height: canvas.height, visualW: vp0.width, visualH: vp0.height };
   } finally {
-    try { await pdoc.destroy(); } catch { /* noop */ }
+    await task.destroy();
   }
 }
 
@@ -508,13 +372,15 @@ async function renderBytesToBitmap(bytes, dpi) {
 export async function composeWatermarkPreview({ doc, page, spec, vars = {}, dpi = 110 }) {
   const lib = await getReadonlyLib(doc);
   const single = await pdfLib.PDFDocument.create();
-  const [p] = await single.copyPages(lib, [Math.min(page, lib.getPageCount() - 1)]);
+  const pageCount = lib.getPageCount();
+  const index = clamp(page, 0, pageCount - 1);
+  const [p] = await single.copyPages(lib, [index]);
   single.addPage(p);
-  if ((spec.layers || []).length) {
-    await drawWatermarkLayers(single, spec, vars, [0]);
-  }
+  const anchors = await drawWatermarkLayers(single, spec, vars, { page: index, pageCount });
   const bytes = await single.save({ useObjectStreams: false });
-  return renderBytesToBitmap(bytes, dpi);
+  const preview = await renderBytesToBitmap(bytes, dpi);
+  const meta = pageMetaOf(p);
+  return { ...preview, anchors, visualW: meta.visualW, visualH: meta.visualH };
 }
 
 /** 文档信息（页数 + 各页视觉尺寸；加密文件抛错） */
@@ -531,11 +397,12 @@ export async function readDocInfo(doc) {
  * 导出：对整份文档应用水印并保存（与预览共用 drawWatermarkLayers）。
  * 返回 {name, mime, bytes}。
  */
-export async function applyWatermarkMain({ doc, spec, vars = {} }) {
+export async function applyWatermarkMain({ doc, spec, vars = {}, used }) {
   const lib = await loadFreshLib(doc); // 每次全新加载：避免重复应用叠加
   await drawWatermarkLayers(lib, spec, vars, null);
   const bytes = await lib.save({ useObjectStreams: true });
-  return { name: `${baseName(doc.name)}_水印.pdf`, mime: 'application/pdf', bytes };
+  const name = watermarkFilename(doc.name, spec.layers, { ...vars, pageCount: lib.getPageCount() }, used);
+  return { name, mime: 'application/pdf', bytes };
 }
 
 // --- 叠加（主线程实现；引擎 overlay.apply 因同一几何缺陷静默输出零缩放内容） ---
@@ -624,8 +491,11 @@ function ensureStyles() {
   styleInjected = true;
   const st = document.createElement('style');
   st.textContent = `
-.wm-editor { display: grid; grid-template-columns: minmax(0, 1fr) 370px; gap: 14px; align-items: start; }
-@media (max-width: 1100px) { .wm-editor { grid-template-columns: 1fr; } }
+.wm-editor { display: grid; grid-template-columns: minmax(0, 1fr) 350px; gap: 14px; align-items: start; }
+.wm-editor > *, .wm-editor .field-row > *, .wm-editor .field, .wm-editor .sh-select { min-width: 0; }
+.wm-editor > :first-child { position: sticky; top: 72px; }
+.wm-editor > :last-child { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+@container (max-width: 660px) { .wm-editor { grid-template-columns: minmax(0, 1fr); } .wm-editor > :first-child { position: static; } }
 .wm-toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
 .wm-page-label { font-size: 13px; font-weight: 600; min-width: 86px; text-align: center; }
 .wm-status { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--bg-soft, #eef1f5); color: var(--text-soft, #556); }
@@ -634,9 +504,10 @@ function ensureStyles() {
 .wm-status[data-state="error"] { background: var(--no-soft, #fdeaea); color: var(--no, #c02626); }
 .wm-status[data-state="draft"] { background: var(--warn-soft, #fdf3e0); color: var(--warn, #b45309); }
 .wm-stage { position: relative; border: 1px solid var(--border, #d8dee8); border-radius: 10px; background:
-  repeating-conic-gradient(#f4f6fa 0 25%, #ffffff 0 50%) 0 0/22px 22px;
-  display: flex; justify-content: center; align-items: flex-start; min-height: 340px; padding: 14px; overflow: auto; }
+  repeating-conic-gradient(var(--bg-soft) 0 25%, var(--card) 0 50%) 0 0/22px 22px;
+  display: flex; justify-content: center; align-items: flex-start; max-height: calc(100dvh - 180px); padding: 14px; overflow: auto; }
 .wm-stage canvas { max-width: 100%; height: auto; box-shadow: 0 2px 14px rgba(15, 23, 42, .16); background: #fff; cursor: grab; }
+.wm-stage canvas.draggable { touch-action: none; }
 .wm-stage canvas:active { cursor: grabbing; }
 .wm-ghost { position: absolute; pointer-events: none; border: 1.5px dashed var(--warn, #b45309); color: var(--warn, #b45309);
   display: flex; align-items: center; justify-content: center; font-weight: 700; white-space: pre; text-align: center;
@@ -676,7 +547,7 @@ function defaultLayer(type) {
     eid: uid('wml'),
     type,
     anchor: 'mc', offsetX: 0, offsetY: 0, rotation: 0,
-    placement: 'single',
+    placement: 'single', density: 4,
     tileSpacingX: 80, tileSpacingY: 80, stagger: false, marginX: 20, marginY: 20,
     layerSide: 'over', pages: 'all', customRange: '',
     imageBytes: null, imageMime: '', imageName: '', imageScale: 0.5,
@@ -712,7 +583,8 @@ export function createWatermarkEditor({ doc, page = 0, onChange = null, dpi = 11
     visual: { w: 595, h: 842 },
     fontAvail: {},
     userFonts: [],
-    vars: { date: todayStr(), time: nowTimeStr(), docName: doc.name },
+    vars: { date: todayStr(), time: nowTimeStr() },
+    names: new WeakMap(),
   };
 
   // ---------- DOM 骨架 ----------
@@ -785,18 +657,18 @@ export function createWatermarkEditor({ doc, page = 0, onChange = null, dpi = 11
   varsHint.textContent = TEMPLATE_HINT;
   const varDate = textInput(state.vars.date);
   varDate.dataset.wm = 'varsDate';
-  varDate.oninput = () => { state.vars.date = varDate.value.trim(); };
+  varDate.oninput = () => { state.vars.date = varDate.value.trim(); schedulePreview(); };
   const varTime = textInput(state.vars.time);
   varTime.dataset.wm = 'varsTime';
-  varTime.oninput = () => { state.vars.time = varTime.value.trim(); };
-  const varName = textInput(state.vars.docName);
+  varTime.oninput = () => { state.vars.time = varTime.value.trim(); schedulePreview(); };
+  const varName = textInput(doc.name);
   varName.dataset.wm = 'varsDocName';
-  varName.oninput = () => { state.vars.docName = varName.value.trim(); };
+  varName.oninput = () => { state.names.set(doc, varName.value.trim()); schedulePreview(); };
   varsBody.append(
     varsHint,
     field('变量 {日期} 的值', varDate),
     field('变量 {时间} 的值', varTime),
-    field('变量 {文件名} 的值', varName, '预览与导出使用同一组变量值'),
+    field('变量 {文件名} 的值', varName, '默认使用各自的文件名。这里的修改只影响当前文档的水印文字。'),
   );
   varsCard.appendChild(varsBody);
 
@@ -810,7 +682,7 @@ export function createWatermarkEditor({ doc, page = 0, onChange = null, dpi = 11
   presetSel.dataset.wm = 'presetSelect';
   presetSel.style.width = '100%';
   const presetRow1 = document.createElement('div');
-  presetRow1.style.cssText = 'display:flex;gap:8px';
+  presetRow1.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap';
   presetRow1.append(
     button('保存预设', 'btn-primary btn-sm', savePreset),
     button('导出 JSON', 'btn-outline btn-sm', exportPreset),
@@ -853,6 +725,7 @@ export function createWatermarkEditor({ doc, page = 0, onChange = null, dpi = 11
       offsetY: clamp(num(l.offsetY, 0), -2000, 2000),
       rotation: clamp(num(l.rotation, 0), -180, 180),
       placement: l.placement,
+      density: clamp(Math.round(num(l.density, 4)), 1, 16),
       tileSpacingX: clamp(num(l.tileSpacingX, 80), 4, 1000),
       tileSpacingY: clamp(num(l.tileSpacingY, 80), 4, 1000),
       stagger: !!l.stagger,
@@ -886,14 +759,15 @@ export function createWatermarkEditor({ doc, page = 0, onChange = null, dpi = 11
 
   function buildSpecLayers() {
     // 图片层缺少图片数据时不能进入 spec（引擎会拒绝），由 incompleteHint 提示
-    return state.layers.filter((l) => l.type !== 'image' || l.imageBytes).map(toSpecLayer);
+    return state.layers.filter(layer => layer.type !== 'image' || layer.imageBytes)
+      .map(layer => ({ ...toSpecLayer(layer), eid: layer.eid }));
   }
 
-  function getSpec() { return { layers: buildSpecLayers() }; }
+  function getSpec() { return { layers: state.layers.map(toSpecLayer) }; }
 
-  function getVars() {
+  function getVars(target = doc) {
     return {
-      docName: state.vars.docName || doc.name,
+      docName: state.names.get(target) || target.name,
       date: state.vars.date || todayStr(),
       time: state.vars.time || nowTimeStr(),
     };
@@ -904,6 +778,7 @@ export function createWatermarkEditor({ doc, page = 0, onChange = null, dpi = 11
   let previewChain = Promise.resolve(); // 串行化预览请求
 
   function requestPreviewNow() {
+    clearTimeout(previewTimer);
     if (!stage.isConnected) return;
     const myVersion = ++reqVersion;
     setStatus('rendering', state.layers.length ? '预览生成中…' : '生成页面预览…');
@@ -916,11 +791,13 @@ export function createWatermarkEditor({ doc, page = 0, onChange = null, dpi = 11
         });
         if (myVersion !== reqVersion || !stage.isConnected) { res.bitmap.close?.(); return; } // 过期响应丢弃
         state.visual = { w: res.visualW || 595, h: res.visualH || 842 };
+        state.anchors = res.anchors;
         canvas.width = res.width;
         canvas.height = res.height;
         canvas.getContext('2d').drawImage(res.bitmap, 0, 0);
         try { res.bitmap.close?.(); } catch { /* noop */ }
-        setStatus('ready', state.layers.length ? '预览就绪（与导出同一绘制代码）' : '预览就绪（尚未添加水印层）');
+        const summary = state.anchors.size ? '预览就绪' : '当前页没有适用的水印层';
+        setStatus('ready', state.layers.length ? summary : '预览就绪（尚未添加水印层）');
       } catch (e) {
         if (myVersion !== reqVersion) return; // 过期失败也丢弃
         setStatus('error', `预览失败：${e.message}`);
@@ -930,7 +807,39 @@ export function createWatermarkEditor({ doc, page = 0, onChange = null, dpi = 11
 
   function schedulePreview() {
     clearTimeout(previewTimer);
+    reqVersion++;
+    setStatus('rendering', '正在更新预览…');
     previewTimer = setTimeout(requestPreviewNow, getSettings().previewDebounceMs || 350);
+  }
+
+  function renameDocument(target) {
+    state.names.delete(target);
+    if (target !== doc) return;
+    varName.value = doc.name;
+    requestPreviewNow();
+  }
+
+  async function setDocument(target, index = 0) {
+    if (doc !== target) libCache.delete(doc);
+    doc = target;
+    reqVersion++;
+    clearTimeout(previewTimer);
+    state.pageCount = 0;
+    state.curPage = index;
+    varName.value = getVars().docName;
+    canvas.width = canvas.height = 1;
+    setStatus('rendering', '正在打开文档…');
+    updateNav();
+    try {
+      const lib = await getReadonlyLib(doc);
+      if (doc !== target || !stage.isConnected) return;
+      state.pageCount = lib.getPageCount();
+      state.curPage = clamp(index, 0, state.pageCount - 1);
+      updateNav();
+      requestPreviewNow();
+    } catch (error) {
+      if (doc === target) setStatus('error', `打开文档失败：${error.message}`);
+    }
   }
 
   function updateNav() {
@@ -958,11 +867,12 @@ export function createWatermarkEditor({ doc, page = 0, onChange = null, dpi = 11
     const miss = state.layers.some((l) => l.type === 'image' && !l.imageBytes);
     incompleteHint.style.display = miss ? 'block' : 'none';
     if (miss) {
-      incompleteHint.replaceChildren(iconNode('warn'), document.createTextNode(' 有图片层缺少图片数据（可能来自预设导入），请在图层参数中重新选择图片，否则该层不会被应用。'));
+      incompleteHint.replaceChildren(iconNode('warn'), document.createTextNode(' 请先选择图片或移除缺少图片的图层，再应用水印。'));
     }
   }
 
   function renderLayerList() {
+    canvas.classList.toggle('draggable', state.layers.length > 0);
     layerList.textContent = '';
     state.layers.forEach((l, i) => {
       const item = document.createElement('div');
@@ -1022,6 +932,7 @@ export function createWatermarkEditor({ doc, page = 0, onChange = null, dpi = 11
 
   function removeLayer(i) {
     state.layers.splice(i, 1);
+    if (i < state.selIdx) state.selIdx--;
     if (state.selIdx >= state.layers.length) state.selIdx = state.layers.length - 1;
     renderLayerList();
     buildParamPanel();
@@ -1107,7 +1018,7 @@ export function createWatermarkEditor({ doc, page = 0, onChange = null, dpi = 11
       r.value = val;
       r.checked = l.placement === val;
       r.dataset.wm = 'placement';
-      r.onchange = () => { if (r.checked) { l.placement = val; syncPlaceVis(); onSpec(); } };
+      r.onchange = () => { if (r.checked) { l.placement = val; syncPlaceVis(); renderLayerList(); onSpec(); } };
       const s = document.createElement('span');
       s.textContent = label;
       lab.append(r, s);
@@ -1119,15 +1030,19 @@ export function createWatermarkEditor({ doc, page = 0, onChange = null, dpi = 11
     // 全屏密度：每行列数（行数按页面纵横比自动推得）
     const densIn = numberInput(l.density ?? 4, { min: 1, max: 16, step: 1 });
     densIn.dataset.wm = 'density';
-    densIn.oninput = () => { l.density = num(densIn.value, 4); onSpec(); };
+    densIn.oninput = () => { l.density = num(densIn.value, 4); renderLayerList(); onSpec(); };
     const densRow = document.createElement('div');
     densRow.className = 'field-row';
     densRow.append(field('全屏密度（横向列数，行数自动）', densIn));
     const syncPlaceVis = () => {
       const fs = l.placement === 'fullscreen';
       densRow.style.display = fs ? '' : 'none';
-      spRow.style.display = fs ? 'none' : '';
-      mgRow.style.display = fs ? 'none' : '';
+      const tile = l.placement === 'tile';
+      grid.style.display = l.placement === 'single' ? '' : 'none';
+      anchorTitle.textContent = l.placement === 'single' ? '定位（锚点 + 偏移，单位 pt）' : '偏移（单位 pt）';
+      staggerCb.style.display = tile || fs ? '' : 'none';
+      spRow.style.display = tile ? '' : 'none';
+      mgRow.style.display = tile || l.placement === 'single' ? '' : 'none';
     };
     const spX = numberInput(l.tileSpacingX, { min: 4, max: 1000, step: 1 });
     spX.dataset.wm = 'tileSpacingX';
@@ -1190,7 +1105,7 @@ export function createWatermarkEditor({ doc, page = 0, onChange = null, dpi = 11
     if (String(l.fontId || '').startsWith('user-')) {
       fontHintEl.textContent = '外挂字体：预览与导出均使用该字体（可在设置 → 外挂字体中管理）；如文字显示为方框，说明该字体不含对应字形。';
     } else if (cjk && l.fontId !== 'auto' && l.fontId !== 'noto-sc') {
-      fontHintEl.replaceChildren(iconNode('warn'), document.createTextNode(' 文字包含中文：所选字体不含中文字形，导出会失败。建议选择「自动」或「思源黑体（中英文）」。'));
+      fontHintEl.textContent = '文字包含中文，将自动使用中文字体绘制。';
     } else if ((l.fontId === 'auto' || l.fontId === 'noto-sc') && state.fontAvail['noto-sc'] === false) {
       fontHintEl.replaceChildren(iconNode('warn'), document.createTextNode(' 中文字体文件不可用（站点缺少 public/fonts/NotoSansSC），中文水印将无法渲染，请联系部署方补充字体包。'));
     } else if ((l.fontId === 'auto' || l.fontId === 'noto-sc') && state.fontAvail['noto-sc'] == null) {
@@ -1252,21 +1167,6 @@ export function createWatermarkEditor({ doc, page = 0, onChange = null, dpi = 11
       color.value = /^#[0-9a-fA-F]{6}$/.test(l.color || '') ? l.color : '#888888';
       color.dataset.wm = 'color';
       color.oninput = () => { l.color = color.value; schedulePreview(); emitChange(); };
-      const opVal = document.createElement('span');
-      opVal.className = 'wm-range-val';
-      opVal.textContent = `${Math.round(l.opacity * 100)}%`;
-      const op = document.createElement('input');
-      op.type = 'range'; op.min = '0'; op.max = '100'; op.step = '1';
-      op.value = String(Math.round(l.opacity * 100));
-      op.dataset.wm = 'opacity';
-      op.oninput = () => {
-        l.opacity = clamp(num(op.value, 35) / 100, 0.01, 1);
-        opVal.textContent = `${Math.round(op.value)}%`;
-        schedulePreview(); emitChange();
-      };
-      const opRow = document.createElement('div');
-      opRow.className = 'wm-range-row';
-      opRow.append(op, opVal);
       const boldCb = checkbox('粗体', l.bold);
       boldCb._input.dataset.wm = 'bold';
       boldCb._input.onchange = () => { l.bold = boldCb._input.checked; schedulePreview(); emitChange(); };
@@ -1282,7 +1182,6 @@ export function createWatermarkEditor({ doc, page = 0, onChange = null, dpi = 11
       paramHost.append(
         field('字号（pt）', size),
         field('颜色', color),
-        field('透明度', opRow),
         rowSC,
       );
     } else {
@@ -1318,6 +1217,26 @@ export function createWatermarkEditor({ doc, page = 0, onChange = null, dpi = 11
       );
     }
 
+    const opacity = document.createElement('input');
+    opacity.type = 'range';
+    opacity.min = '1';
+    opacity.max = '100';
+    opacity.value = String(Math.round(l.opacity * 100));
+    opacity.dataset.wm = 'opacity';
+    opacity.setAttribute('aria-label', '水印透明度');
+    const value = document.createElement('span');
+    value.className = 'wm-range-val';
+    value.textContent = `${opacity.value}%`;
+    opacity.oninput = () => {
+      l.opacity = Number(opacity.value) / 100;
+      value.textContent = `${opacity.value}%`;
+      schedulePreview();
+      emitChange();
+    };
+    const opacityRow = document.createElement('div');
+    opacityRow.className = 'wm-range-row';
+    opacityRow.append(opacity, value);
+    paramHost.appendChild(field('透明度', opacityRow));
     const common = bindCommon(l);
     const sec2 = document.createElement('div');
     sec2.className = 'wm-param-sec';
@@ -1362,7 +1281,8 @@ export function createWatermarkEditor({ doc, page = 0, onChange = null, dpi = 11
     l.offsetX = clamp(num(raw.offsetX, 0), -2000, 2000);
     l.offsetY = clamp(num(raw.offsetY, 0), -2000, 2000);
     l.rotation = clamp(num(raw.rotation, 0), -180, 180);
-    l.placement = ['single', 'tile', 'diagonal'].includes(raw.placement) ? raw.placement : 'single';
+    l.placement = PLACEMENTS.includes(raw.placement) ? raw.placement : 'single';
+    l.density = clamp(Math.round(num(raw.density, 4)), 1, 16);
     l.tileSpacingX = clamp(num(raw.tileSpacingX, 80), 4, 1000);
     l.tileSpacingY = clamp(num(raw.tileSpacingY, 80), 4, 1000);
     l.stagger = !!raw.stagger;
@@ -1391,6 +1311,19 @@ export function createWatermarkEditor({ doc, page = 0, onChange = null, dpi = 11
     buildParamPanel();
     schedulePreview();
     emitChange();
+  }
+
+  function restore(layers, docs, variables) {
+    if (variables?.length) {
+      varDate.value = state.vars.date = variables[0].date;
+      varTime.value = state.vars.time = variables[0].time;
+      docs.forEach((target, index) => {
+        const name = variables[index]?.docName;
+        if (name && name !== target.name) state.names.set(target, name);
+      });
+      varName.value = getVars().docName;
+    }
+    applyLayers(layers.length ? importLayers(layers) : []);
   }
 
   function savePreset() {
@@ -1460,14 +1393,14 @@ export function createWatermarkEditor({ doc, page = 0, onChange = null, dpi = 11
   function showGhost(l, ox, oy) {
     const rect = canvas.getBoundingClientRect();
     const stageRect = stage.getBoundingClientRect();
-    const a = anchorPoint(l.anchor, state.visual.w, state.visual.h);
+    const a = state.anchors.get(l.eid);
     const px = (a.vx + ox) / state.visual.w * rect.width + (rect.left - stageRect.left) + stage.scrollLeft;
     const py = (a.vy + oy) / state.visual.h * rect.height + (rect.top - stageRect.top) + stage.scrollTop;
     const scale = rect.width / state.visual.w;
     ghost.style.display = 'flex';
     ghost.style.left = `${px}px`;
     ghost.style.top = `${py}px`;
-    ghost.style.transform = 'translate(-50%, -50%)';
+    ghost.style.transform = `translate(-50%, -50%) rotate(${-a.rotation}deg)`;
     if (l.type === 'text') {
       const lines = String(l.text || '水印文字').split('\n');
       ghost.textContent = lines[0] || '水印文字';
@@ -1482,9 +1415,10 @@ export function createWatermarkEditor({ doc, page = 0, onChange = null, dpi = 11
 
   function hideGhost() { ghost.style.display = 'none'; }
 
-  canvas.addEventListener('mousedown', (e) => {
+  canvas.addEventListener('pointerdown', (e) => {
     const l = selected();
-    if (!l || !state.visual.w || e.button !== 0) return;
+    if (!l || !state.anchors?.has(l.eid) || statusEl.dataset.state !== 'ready' || e.button !== 0 || !e.isPrimary) return;
+    canvas.setPointerCapture(e.pointerId);
     const rect = canvas.getBoundingClientRect();
     drag = {
       startX: e.clientX, startY: e.clientY,
@@ -1519,20 +1453,12 @@ export function createWatermarkEditor({ doc, page = 0, onChange = null, dpi = 11
     emitChange();
     requestPreviewNow(); // 松手立即触发真实预览（与导出同一绘制路径）
   }
-  window.addEventListener('mousemove', onDragMove);
-  window.addEventListener('mouseup', onDragUp);
+  canvas.addEventListener('pointermove', onDragMove);
+  canvas.addEventListener('lostpointercapture', onDragUp);
 
   // ---------- 初始化：读取文档信息（页数） + 探测中文字体可用性 ----------
-  updateNav();
   buildParamPanel();
-  readDocInfo(doc).then((info) => {
-    if (!stage.isConnected) return;
-    state.pageCount = info.pageCount || 0;
-    updateNav();
-    requestPreviewNow();
-  }).catch((e) => {
-    if (stage.isConnected) setStatus('error', `打开文档失败：${e.message}`);
-  });
+  setDocument(doc, state.curPage);
   probeFonts().then((m) => {
     state.fontAvail = m || {};
     const l = selected();
@@ -1549,6 +1475,9 @@ export function createWatermarkEditor({ doc, page = 0, onChange = null, dpi = 11
     el: root,
     getSpec,
     getVars,
+    setDocument,
+    renameDocument,
+    restore,
     getPage: () => state.curPage,
     setPage,
     refreshPreview: requestPreviewNow,

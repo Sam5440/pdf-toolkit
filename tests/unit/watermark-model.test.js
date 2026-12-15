@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   sanitizeLayer, resolveLayerPages, applyTemplateVars, tileLayout, fullscreenLayout, hexToRgb01, normalizeColor,
+  watermarkFilename, watermarkLayout,
 } from '../../src/core/watermark-model.js';
 
 describe('sanitizeLayer', () => {
@@ -35,6 +36,37 @@ describe('resolveLayerPages', () => {
   it('自定义范围', () => {
     expect(resolveLayerPages({ pages: 'custom', customRange: '1,3' }, 5)).toEqual([0, 2]);
     expect(() => resolveLayerPages({ pages: 'custom', customRange: '99' }, 5)).toThrow(/超出/);
+    expect(() => resolveLayerPages({ pages: 'custom', customRange: '  ' }, 5)).toThrow(/为空/);
+  });
+});
+
+describe('水印文件名', () => {
+  it('按实际页码和新名称替换变量，水印截取前十个字符', () => {
+    const layers = [{ type: 'text', text: '{页码} {文件名}📄其他', pages: 'even' }];
+    expect(watermarkFilename('合同.pdf', layers, { pageCount: 3, docName: '合同.pdf' })).toBe('合同_水印_2 合同.pdf📄其.pdf');
+    expect(watermarkFilename('稿件.pdf', [{ type: 'image', imageName: '印章.png' }], { pageCount: 1 })).toBe('稿件_水印_印章.pdf');
+  });
+
+  it('长中文名、禁止的字符和同名文件不覆盖水印后缀', () => {
+    const used = new Set();
+    const name = '样稿'.repeat(50) + '.pdf';
+    const makeName = () => watermarkFilename(name, [{ type: 'text', text: '保密/内部\n资料:勿转发' }], { pageCount: 2 }, used);
+    const first = makeName();
+    const second = makeName();
+    expect(first).toMatch(/_水印_保密_内部 资料_勿\.pdf$/);
+    expect(second).toMatch(/_水印_保密_内部 资料_勿\(2\)\.pdf$/);
+    expect(new TextEncoder().encode(second).length).toBeLessThanOrEqual(240);
+  });
+});
+
+describe('水印布局', () => {
+  it('九宫格角落放得下完整水印，钝角平铺与锐角尺寸相同', () => {
+    const layer = sanitizeLayer({ text: 'Text', anchor: 'br', marginX: 10, marginY: 5 });
+    expect(watermarkLayout(layer, 600, 800, 100, 50).positions).toEqual([{ vx: 540, vy: 770 }]);
+    const positions = rotation => watermarkLayout({ ...layer, rotation, placement: 'tile' }, 600, 800, 100, 50).positions;
+    expect(positions(135).length).toBe(positions(45).length);
+    expect(positions(135).length).toBeGreaterThan(1);
+    expect(watermarkLayout({ ...layer, placement: 'diagonal' }, 600, 800, 100, 50).rotation).toBeCloseTo(53.13);
   });
 });
 
